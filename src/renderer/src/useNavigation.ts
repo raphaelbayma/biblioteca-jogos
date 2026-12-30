@@ -1,0 +1,133 @@
+import { useEffect, useRef } from 'react'
+
+/**
+ * Navegação por teclado e controle (API Gamepad).
+ *
+ *   Setas / D-pad / analógico esquerdo   mover entre os jogos
+ *   Enter / A                            jogar
+ *   I / Y                                abrir ou fechar detalhes
+ *   Esc / B                              fechar detalhes
+ *   Q, E / LB, RB                        plataforma anterior / próxima
+ *
+ * O controle só é lido com a janela em foco: jogando com ele, a biblioteca (minimizada) não reage.
+ */
+export interface NavHandlers {
+  move: (dx: number, dy: number) => void
+  confirm: () => void
+  details: () => void
+  back: () => void
+  prevTab: () => void
+  nextTab: () => void
+}
+
+const REPEAT_DELAY = 380
+const REPEAT_RATE = 110
+const DEADZONE = 0.55
+
+function isTyping(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false
+  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)
+}
+
+export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
+  const ref = useRef(handlers)
+  ref.current = handlers
+  const enabledRef = useRef(enabled)
+  enabledRef.current = enabled
+
+  // Teclado
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!enabledRef.current) return
+      if (e.key === 'Escape') {
+        if (isTyping(e.target)) (e.target as HTMLElement).blur()
+        ref.current.back()
+        return
+      }
+      if (isTyping(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
+      const h = ref.current
+      const map: Record<string, () => void> = {
+        ArrowLeft: () => h.move(-1, 0),
+        ArrowRight: () => h.move(1, 0),
+        ArrowUp: () => h.move(0, -1),
+        ArrowDown: () => h.move(0, 1),
+        Enter: h.confirm,
+        i: h.details,
+        I: h.details,
+        q: h.prevTab,
+        Q: h.prevTab,
+        e: h.nextTab,
+        E: h.nextTab
+      }
+      const fn = map[e.key]
+      if (fn) {
+        // Enter num botão focado deve acionar o botão, não "jogar".
+        if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return
+        e.preventDefault()
+        fn()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Controle
+  useEffect(() => {
+    let frame = 0
+    const prev: boolean[] = []
+    let heldDir: string | null = null
+    let heldSince = 0
+    let lastRepeat = 0
+
+    const tick = (now: number): void => {
+      frame = requestAnimationFrame(tick)
+      if (!enabledRef.current || !document.hasFocus()) {
+        heldDir = null
+        return
+      }
+      const pad = navigator.getGamepads().find((p) => p && p.connected)
+      if (!pad) return
+      const h = ref.current
+      const pressed = (i: number): boolean => !!pad.buttons[i]?.pressed
+
+      // Botões: dispara na borda de descida
+      const edge = (i: number, fn: () => void): void => {
+        const p = pressed(i)
+        if (p && !prev[i]) fn()
+        prev[i] = p
+      }
+      edge(0, h.confirm)
+      edge(1, h.back)
+      edge(3, h.details)
+      edge(4, h.prevTab)
+      edge(5, h.nextTab)
+
+      // Direção: D-pad ou analógico, com repetição ao segurar
+      const ax = pad.axes[0] ?? 0
+      const ay = pad.axes[1] ?? 0
+      let dir: string | null = null
+      if (pressed(12) || ay < -DEADZONE) dir = 'up'
+      else if (pressed(13) || ay > DEADZONE) dir = 'down'
+      else if (pressed(14) || ax < -DEADZONE) dir = 'left'
+      else if (pressed(15) || ax > DEADZONE) dir = 'right'
+
+      const fire = (d: string): void => {
+        if (d === 'up') h.move(0, -1)
+        if (d === 'down') h.move(0, 1)
+        if (d === 'left') h.move(-1, 0)
+        if (d === 'right') h.move(1, 0)
+      }
+      if (dir !== heldDir) {
+        heldDir = dir
+        heldSince = now
+        lastRepeat = now
+        if (dir) fire(dir)
+      } else if (dir && now - heldSince > REPEAT_DELAY && now - lastRepeat > REPEAT_RATE) {
+        lastRepeat = now
+        fire(dir)
+      }
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+}

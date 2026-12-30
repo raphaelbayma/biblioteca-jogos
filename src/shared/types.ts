@@ -78,6 +78,18 @@ export interface ScanReport {
   warnings: string[]
 }
 
+export type GameStatus = 'backlog' | 'playing' | 'beaten' | 'completed' | 'abandoned'
+
+export const STATUS_LABELS: Record<GameStatus, string> = {
+  backlog: 'Na fila',
+  playing: 'Jogando',
+  beaten: 'Zerado',
+  completed: '100%',
+  abandoned: 'Abandonado'
+}
+
+export type MetaStatus = 'pending' | 'ok' | 'not_found' | 'error'
+
 /** Linha da tabela `games`, como a interface consome. */
 export interface GameRecord {
   id: number
@@ -85,8 +97,10 @@ export interface GameRecord {
   sourcePath: string
   rawName: string
   title: string
+  titleLocked: boolean
   region: string | null
   exePath: string | null
+  exeLocked: boolean
   exeCandidates: ExeCandidate[]
   exeConfidence: ExeConfidence | null
   sizeBytes: number
@@ -96,11 +110,55 @@ export interface GameRecord {
   favorite: boolean
   hidden: boolean
   rating: number | null
-  status: string | null
+  status: GameStatus | null
+  notes: string | null
   addedAt: string
   lastSeenAt: string
   lastPlayedAt: string | null
   playtimeSeconds: number
+  /** URL media:// pronta para <img>, com versão para furar o cache quando a capa muda. */
+  coverUrl: string | null
+  heroUrl: string | null
+  coverSource: string | null
+  metaStatus: MetaStatus
+  metaError: string | null
+  metaTerm: string | null
+  description: string | null
+  releaseDate: string | null
+  developer: string | null
+  genres: string[]
+  tags: string[]
+}
+
+/** Campos que o usuário pode editar pela interface. */
+export interface GamePatch {
+  favorite?: boolean
+  hidden?: boolean
+  rating?: number | null
+  status?: GameStatus | null
+  notes?: string | null
+  /** null = volta ao nome detectado pelo scan. */
+  title?: string | null
+  /** null = volta ao executável detectado pelo scan. */
+  exePath?: string | null
+  tags?: string[]
+}
+
+export interface KeysStatus {
+  steamGridDb: boolean
+  igdb: boolean
+}
+
+export interface KeysInput {
+  steamGridDb?: string
+  igdbClientId?: string
+  igdbClientSecret?: string
+}
+
+export interface KeysTestResult {
+  steamGridDb: 'ok' | 'missing' | string
+  igdb: 'ok' | 'missing' | string
+  queued: number
 }
 
 export interface SyncResult {

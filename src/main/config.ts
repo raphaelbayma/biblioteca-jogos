@@ -1,9 +1,9 @@
-import { join } from 'node:path'
+﻿import { join } from 'node:path'
 import type { LibraryConfig } from '../shared/types'
 
 /**
  * Configuração inicial, montada a partir da estrutura real de C:\Games.
- * Na Fase 1 ela passa a ser editável pela interface (tabela `settings`).
+ * Emuladores abrem em modo janela (sem argumento de tela cheia).
  */
 export const DEFAULT_CONFIG: LibraryConfig = {
   root: 'C:\\Games',
@@ -16,7 +16,7 @@ export const DEFAULT_CONFIG: LibraryConfig = {
       emulator: {
         // Hoje o mGBA está instalado em Program Files; se um dia ficar portátil dentro de GBA\, é achado primeiro.
         candidates: ['GBA\\mGBA\\mGBA.exe', 'C:\\Program Files\\mGBA\\mGBA.exe', 'C:\\Program Files (x86)\\mGBA\\mGBA.exe'],
-        args: ['-f', '{rom}']
+        args: ['{rom}']
       },
       ownedDirs: ['GBA']
     },
@@ -26,7 +26,7 @@ export const DEFAULT_CONFIG: LibraryConfig = {
       extensions: ['.nds'],
       emulator: {
         candidates: ['NDS\\Emulador\\melonDS.exe'],
-        args: ['-f', '{rom}']
+        args: ['{rom}']
       },
       ownedDirs: ['NDS']
     },
@@ -36,7 +36,7 @@ export const DEFAULT_CONFIG: LibraryConfig = {
       extensions: ['.nsp', '.xci', '.nsz', '.xcz'],
       emulator: {
         candidates: ['Emulador SW2\\eglantine.exe'],
-        args: ['-f', '-g', '{rom}']
+        args: ['-g', '{rom}']
       },
       ownedDirs: ['Emulador SW2', 'Switch']
     }
@@ -45,6 +45,18 @@ export const DEFAULT_CONFIG: LibraryConfig = {
 
 /** Pasta de dados do app (banco, cache de capas). Igual para o Electron e para o script de linha de comando. */
 export function dataDir(): string {
+  // Permite rodar uma cópia de teste sem tocar nos dados reais (nem disputar a janela única).
+  if (process.env.BIBLIOTECA_DATA_DIR) return process.env.BIBLIOTECA_DATA_DIR
   const appData = process.env.APPDATA ?? join(process.env.USERPROFILE ?? '.', 'AppData', 'Roaming')
   return join(appData, 'biblioteca-jogos')
+}
+
+/** Imagens baixadas (capas, artes de fundo). */
+export function mediaDir(): string {
+  return join(dataDir(), 'media')
+}
+
+/** Cache de índices e respostas de serviços externos. */
+export function cacheDir(): string {
+  return join(dataDir(), 'cache')
 }

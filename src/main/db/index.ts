@@ -69,6 +69,22 @@ const MIGRATIONS: string[] = [
       FROM games g
       LEFT JOIN sessions s ON s.game_id = g.id
      GROUP BY g.id;
+  `,
+  // 2 — metadados (capas, arte de fundo, descrição) vindos da web
+  `
+  ALTER TABLE games ADD COLUMN cover_file      TEXT;     -- relativo a mediaDir()
+  ALTER TABLE games ADD COLUMN hero_file       TEXT;
+  ALTER TABLE games ADD COLUMN cover_source    TEXT;     -- steam | libretro | steamgriddb | igdb
+  ALTER TABLE games ADD COLUMN meta_status     TEXT NOT NULL DEFAULT 'pending'
+                                               CHECK (meta_status IN ('pending','ok','not_found','error'));
+  ALTER TABLE games ADD COLUMN meta_error      TEXT;
+  ALTER TABLE games ADD COLUMN meta_fetched_at TEXT;
+  ALTER TABLE games ADD COLUMN meta_term       TEXT;     -- termo de busca definido pelo usuário
+  ALTER TABLE games ADD COLUMN steam_appid     INTEGER;
+  ALTER TABLE games ADD COLUMN igdb_id         INTEGER;
+  ALTER TABLE games ADD COLUMN description     TEXT;
+  ALTER TABLE games ADD COLUMN release_date    TEXT;
+  ALTER TABLE games ADD COLUMN developer       TEXT;
   `
 ]
 

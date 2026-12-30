@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { ExeCandidate, GameRecord, ScanReport, SyncResult } from '../../shared/types'
+import type { ExeCandidate, GamePatch, GameRecord, ScanReport, SyncResult } from '../../shared/types'
 
 /**
  * Grava o resultado do scan no banco.
@@ -67,8 +67,10 @@ interface GameRow {
   source_path: string
   raw_name: string
   title: string
+  title_locked: number
   region: string | null
   exe_path: string | null
+  exe_locked: number
   exe_candidates: string
   exe_confidence: GameRecord['exeConfidence']
   size_bytes: number
@@ -78,22 +80,53 @@ interface GameRow {
   favorite: number
   hidden: number
   rating: number | null
-  status: string | null
+  status: GameRecord['status']
+  notes: string | null
   added_at: string
   last_seen_at: string
   last_played_at: string | null
   playtime_seconds: number
+  cover_file: string | null
+  hero_file: string | null
+  cover_source: string | null
+  meta_status: GameRecord['metaStatus']
+  meta_error: string | null
+  meta_term: string | null
+  meta_fetched_at: string | null
+  description: string | null
+  release_date: string | null
+  developer: string | null
+}
+
+function mediaUrl(file: string | null, version: string | null): string | null {
+  if (!file) return null
+  return `media://local/${file}?v=${encodeURIComponent(version ?? '0')}`
+}
+
+function tagsByGame(db: DatabaseSync): Map<number, { genres: string[]; tags: string[] }> {
+  const rows = db
+    .prepare(`SELECT gt.game_id, t.name, t.kind FROM game_tags gt JOIN tags t ON t.id = gt.tag_id ORDER BY t.name COLLATE NOCASE`)
+    .all() as { game_id: number; name: string; kind: 'user' | 'genre' }[]
+  const map = new Map<number, { genres: string[]; tags: string[] }>()
+  for (const r of rows) {
+    let entry = map.get(r.game_id)
+    if (!entry) map.set(r.game_id, (entry = { genres: [], tags: [] }))
+    ;(r.kind === 'genre' ? entry.genres : entry.tags).push(r.name)
+  }
+  return map
 }
 
 /** Lista padrão: último jogado primeiro; os nunca jogados depois, em ordem alfabética. */
-export function listGames(db: DatabaseSync): GameRecord[] {
+export function listGames(db: DatabaseSync, onlyId?: number): GameRecord[] {
   const rows = db
     .prepare(`
       SELECT g.*, st.last_played_at, st.playtime_seconds
         FROM games g
         JOIN game_stats st ON st.game_id = g.id
+       WHERE (? IS NULL OR g.id = ?)
        ORDER BY st.last_played_at IS NULL, st.last_played_at DESC, g.title COLLATE NOCASE`)
-    .all() as unknown as GameRow[]
+    .all(onlyId ?? null, onlyId ?? null) as unknown as GameRow[]
+  const tags = tagsByGame(db)
 
   return rows.map((r) => ({
     id: r.id,
@@ -101,8 +134,10 @@ export function listGames(db: DatabaseSync): GameRecord[] {
     sourcePath: r.source_path,
     rawName: r.raw_name,
     title: r.title,
+    titleLocked: r.title_locked === 1,
     region: r.region,
     exePath: r.exe_path,
+    exeLocked: r.exe_locked === 1,
     exeCandidates: JSON.parse(r.exe_candidates) as ExeCandidate[],
     exeConfidence: r.exe_confidence,
     sizeBytes: r.size_bytes,
@@ -113,9 +148,94 @@ export function listGames(db: DatabaseSync): GameRecord[] {
     hidden: r.hidden === 1,
     rating: r.rating,
     status: r.status,
+    notes: r.notes,
     addedAt: r.added_at,
     lastSeenAt: r.last_seen_at,
     lastPlayedAt: r.last_played_at,
-    playtimeSeconds: r.playtime_seconds
+    playtimeSeconds: r.playtime_seconds,
+    coverUrl: mediaUrl(r.cover_file, r.meta_fetched_at),
+    heroUrl: mediaUrl(r.hero_file, r.meta_fetched_at),
+    coverSource: r.cover_source,
+    metaStatus: r.meta_status,
+    metaError: r.meta_error,
+    metaTerm: r.meta_term,
+    description: r.description,
+    releaseDate: r.release_date,
+    developer: r.developer,
+    genres: tags.get(r.id)?.genres ?? [],
+    tags: tags.get(r.id)?.tags ?? []
   }))
+}
+
+function tagId(db: DatabaseSync, name: string, kind: 'user' | 'genre'): number {
+  const existing = db.prepare('SELECT id, kind FROM tags WHERE name = ?').get(name) as { id: number; kind: string } | undefined
+  if (existing) return existing.id
+  return Number(db.prepare('INSERT INTO tags (name, kind) VALUES (?, ?)').run(name, kind).lastInsertRowid)
+}
+
+function replaceTags(db: DatabaseSync, gameId: number, names: string[], kind: 'user' | 'genre'): void {
+  db.prepare(
+    `DELETE FROM game_tags WHERE game_id = ? AND tag_id IN (SELECT id FROM tags WHERE kind = ?)`
+  ).run(gameId, kind)
+  const link = db.prepare('INSERT OR IGNORE INTO game_tags (game_id, tag_id) VALUES (?, ?)')
+  for (const n of [...new Set(names.map((x) => x.trim()).filter(Boolean))]) link.run(gameId, tagId(db, n, kind))
+  // Tags do usuário que ficaram sem jogo somem da barra lateral.
+  db.exec(`DELETE FROM tags WHERE kind = 'user' AND id NOT IN (SELECT tag_id FROM game_tags)`)
+}
+
+export function setGenres(db: DatabaseSync, gameId: number, genres: string[]): void {
+  replaceTags(db, gameId, genres, 'genre')
+}
+
+export function updateGame(db: DatabaseSync, gameId: number, patch: GamePatch): void {
+  const sets: string[] = []
+  const values: (string | number | null)[] = []
+  const set = (sql: string, v: string | number | null): void => {
+    sets.push(sql)
+    values.push(v)
+  }
+
+  if (patch.favorite !== undefined) set('favorite = ?', patch.favorite ? 1 : 0)
+  if (patch.hidden !== undefined) set('hidden = ?', patch.hidden ? 1 : 0)
+  if (patch.rating !== undefined) set('rating = ?', patch.rating)
+  if (patch.status !== undefined) set('status = ?', patch.status)
+  if (patch.notes !== undefined) set('notes = ?', patch.notes?.trim() || null)
+  if (patch.title !== undefined) {
+    if (patch.title && patch.title.trim()) {
+      set('title = ?', patch.title.trim())
+      sets.push('title_locked = 1')
+    } else {
+      sets.push('title_locked = 0') // o próximo scan restaura o nome detectado
+    }
+  }
+  if (patch.exePath !== undefined) {
+    if (patch.exePath) {
+      set('exe_path = ?', patch.exePath)
+      sets.push('exe_locked = 1')
+    } else {
+      sets.push(`exe_locked = 0, exe_path = json_extract(exe_candidates, '$[0].path')`)
+    }
+  }
+
+  db.exec('BEGIN')
+  try {
+    if (sets.length) db.prepare(`UPDATE games SET ${sets.join(', ')} WHERE id = ?`).run(...values, gameId)
+    if (patch.tags) replaceTags(db, gameId, patch.tags, 'user')
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+}
+
+/** Define o termo de busca de capa (null = usar o nome do jogo) e marca para buscar de novo. */
+export function setMetaTerm(db: DatabaseSync, gameId: number, term: string | null): void {
+  db.prepare(`UPDATE games SET meta_term = ?, meta_status = 'pending' WHERE id = ?`).run(term?.trim() || null, gameId)
+}
+
+export function listAllTags(db: DatabaseSync): { name: string; kind: 'user' | 'genre' }[] {
+  return db.prepare('SELECT name, kind FROM tags ORDER BY name COLLATE NOCASE').all() as {
+    name: string
+    kind: 'user' | 'genre'
+  }[]
 }

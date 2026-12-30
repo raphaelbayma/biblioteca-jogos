@@ -1,169 +1,319 @@
-import { useEffect, useState } from 'react'
-import { PLATFORM_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { GamePatch, GameRecord, PlatformId } from '../../shared/types'
+import { DetailPanel } from './DetailPanel'
+import { GameCard } from './GameCard'
+import { SettingsModal } from './SettingsModal'
+import { PLATFORM_TABS, Sidebar, type Collection } from './Sidebar'
+import { fold } from './format'
+import { useNavigation } from './useNavigation'
 
-/**
- * Lista da biblioteca com o botão Jogar e as horas jogadas.
- * A grade de capas entra na Fase 1.
- */
+type SortKey = 'recent' | 'name' | 'playtime' | 'rating' | 'added'
 
-const PLATFORMS: PlatformId[] = ['pc', 'gba', 'nds', 'switch']
-
-function fmtSize(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`
-  return `${(bytes / 1024).toFixed(0)} KB`
+const SORT_LABELS: Record<SortKey, string> = {
+  recent: 'Último jogado',
+  name: 'Nome',
+  playtime: 'Horas jogadas',
+  rating: 'Minha nota',
+  added: 'Adicionado recentemente'
 }
 
-function fmtPlaytime(seconds: number): string {
-  if (seconds <= 0) return '—'
-  if (seconds < 60) return '< 1 min'
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  return h > 0 ? `${h} h ${m.toString().padStart(2, '0')} min` : `${m} min`
+function sortGames(list: GameRecord[], key: SortKey): GameRecord[] {
+  const byName = (a: GameRecord, b: GameRecord): number => a.title.localeCompare(b.title, 'pt-BR')
+  const out = [...list]
+  switch (key) {
+    case 'recent':
+      return out.sort((a, b) => {
+        if (a.lastPlayedAt && b.lastPlayedAt) return b.lastPlayedAt.localeCompare(a.lastPlayedAt)
+        if (a.lastPlayedAt) return -1
+        if (b.lastPlayedAt) return 1
+        return byName(a, b)
+      })
+    case 'name':
+      return out.sort(byName)
+    case 'playtime':
+      return out.sort((a, b) => b.playtimeSeconds - a.playtimeSeconds || byName(a, b))
+    case 'rating':
+      return out.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byName(a, b))
+    case 'added':
+      return out.sort((a, b) => b.addedAt.localeCompare(a.addedAt) || byName(a, b))
+  }
 }
 
-function fmtLastPlayed(iso: string | null): string {
-  if (!iso) return 'nunca'
-  const then = new Date(iso)
-  const startOfDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((startOfDay(new Date()) - startOfDay(then)) / 86_400_000)
-  if (days === 0) return `hoje, ${then.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-  if (days === 1) return 'ontem'
-  if (days < 7) return `há ${days} dias`
-  return then.toLocaleDateString('pt-BR')
+function matchesCollection(g: GameRecord, c: Collection): boolean {
+  if (c.kind === 'hidden') return g.hidden
+  if (g.hidden) return false
+  switch (c.kind) {
+    case 'all':
+      return true
+    case 'favorites':
+      return g.favorite
+    case 'status':
+      return g.status === c.value
+    case 'genre':
+      return g.genres.includes(c.value)
+    case 'tag':
+      return g.tags.includes(c.value)
+  }
 }
 
 export function App(): React.JSX.Element {
   const [games, setGames] = useState<GameRecord[]>([])
-  const [filter, setFilter] = useState<PlatformId | 'all'>('all')
-  const [scanning, setScanning] = useState(false)
+  const [platform, setPlatform] = useState<PlatformId | 'all'>('all')
+  const [collection, setCollection] = useState<Collection>({ kind: 'all' })
+  const [search, setSearch] = useState('')
+  const [sort, setSort] = useState<SortKey>('recent')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [focusedId, setFocusedId] = useState<number | null>(null)
   const [running, setRunning] = useState<Set<number>>(new Set())
   const [launching, setLaunching] = useState<number | null>(null)
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
 
-  async function refresh(): Promise<void> {
-    setGames(await window.api.listGames())
-  }
+  const present = useMemo(() => games.filter((g) => !g.missing), [games])
 
-  async function scan(): Promise<void> {
+  const visible = useMemo(() => {
+    const q = fold(search.trim())
+    const list = present.filter(
+      (g) =>
+        (platform === 'all' || g.platform === platform) &&
+        matchesCollection(g, collection) &&
+        (!q || fold(g.title).includes(q) || fold(g.rawName).includes(q))
+    )
+    return sortGames(list, sort)
+  }, [present, platform, collection, search, sort])
+
+  const selected = selectedId !== null ? (games.find((g) => g.id === selectedId) ?? null) : null
+  const userTags = useMemo(() => [...new Set(games.flatMap((g) => g.tags))].sort(), [games])
+
+  const flash = useCallback((text: string, error = false) => {
+    setToast({ text, error })
+    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), error ? 7000 : 4000)
+  }, [])
+
+  const refreshAll = useCallback(async () => setGames(await window.api.listGames()), [])
+
+  const replaceGame = useCallback((g: GameRecord | null) => {
+    if (!g) return
+    setGames((prev) => prev.map((x) => (x.id === g.id ? g : x)))
+  }, [])
+
+  const scan = useCallback(async () => {
     setScanning(true)
     try {
       const { report, sync } = await window.api.scan()
-      setMessage({
-        text:
-          `${report.games.length} jogos em ${report.durationMs} ms · ${sync.added} novos · ${sync.updated} atualizados` +
-          (report.warnings.length ? ` · ${report.warnings.length} aviso(s)` : '')
-      })
-      await refresh()
+      await refreshAll()
+      flash(`${report.games.length} jogos · ${sync.added} novos${sync.markedMissing ? ` · ${sync.markedMissing} removidos` : ''}`)
     } finally {
       setScanning(false)
     }
-  }
+  }, [refreshAll, flash])
 
-  async function play(game: GameRecord): Promise<void> {
-    if (running.has(game.id) || launching !== null) return
-    setLaunching(game.id)
-    setMessage(null)
-    const result = await window.api.launch(game.id)
-    setLaunching(null)
-    if (!result.ok) setMessage({ text: result.error ?? 'Não foi possível abrir o jogo.', error: true })
-  }
+  const play = useCallback(
+    async (id: number) => {
+      if (running.has(id) || launching !== null) return
+      setLaunching(id)
+      const r = await window.api.launch(id)
+      setLaunching(null)
+      if (!r.ok) flash(r.error ?? 'Não foi possível abrir o jogo.', true)
+    },
+    [running, launching, flash]
+  )
 
+  const patch = useCallback(
+    async (id: number, p: GamePatch) => replaceGame(await window.api.updateGame(id, p)),
+    [replaceGame]
+  )
+
+  // Carga inicial e eventos do processo principal
   useEffect(() => {
     void (async () => {
-      const current = await window.api.listGames()
-      setGames(current)
+      const list = await window.api.listGames()
+      setGames(list)
       setRunning(new Set(await window.api.runningGames()))
-      // Primeira abertura com banco vazio: escaneia sozinho.
-      if (current.length === 0) await scan()
+      if (list.length === 0) await scan()
     })()
-
-    return window.api.onGameStatus((status) => {
+    const offStatus = window.api.onGameStatus((s) => {
       setRunning((prev) => {
         const next = new Set(prev)
-        if (status.running) next.add(status.gameId)
-        else next.delete(status.gameId)
+        if (s.running) next.add(s.gameId)
+        else next.delete(s.gameId)
         return next
       })
-      // Atualiza horas e a ordem por último jogado.
-      void refresh()
+      void window.api.getGame(s.gameId).then(replaceGame)
     })
+    const offUpdated = window.api.onGameUpdated((id) => void window.api.getGame(id).then(replaceGame))
+    return () => {
+      offStatus()
+      offUpdated()
+    }
   }, [])
 
-  const present = games.filter((g) => !g.missing)
-  const visible = present.filter((g) => filter === 'all' || g.platform === filter)
-  const count = (p: PlatformId): number => present.filter((g) => g.platform === p).length
+  // Mantém o foco num jogo visível
+  useEffect(() => {
+    if (!visible.length) return setFocusedId(null)
+    if (focusedId === null || !visible.some((g) => g.id === focusedId)) setFocusedId(visible[0]!.id)
+  }, [visible, focusedId])
+
+  // Rola até o jogo focado
+  useEffect(() => {
+    if (focusedId === null) return
+    gridRef.current?.querySelector(`[data-game-id="${focusedId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [focusedId])
+
+  const columns = (): number => {
+    const el = gridRef.current
+    if (!el) return 1
+    return getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length || 1
+  }
+
+  const cyclePlatform = (dir: 1 | -1): void => {
+    const ids = PLATFORM_TABS.map((t) => t.id)
+    const i = ids.indexOf(platform)
+    setPlatform(ids[(i + dir + ids.length) % ids.length]!)
+  }
+
+  useNavigation(
+    {
+      move: (dx, dy) => {
+        if (!visible.length) return
+        const i = Math.max(0, visible.findIndex((g) => g.id === focusedId))
+        const next = Math.min(visible.length - 1, Math.max(0, i + dx + dy * columns()))
+        setFocusedId(visible[next]!.id)
+        if (selectedId !== null) setSelectedId(visible[next]!.id)
+      },
+      confirm: () => focusedId !== null && void play(focusedId),
+      details: () => setSelectedId((cur) => (cur === null ? focusedId : null)),
+      back: () => (selectedId !== null ? setSelectedId(null) : search && setSearch('')),
+      prevTab: () => cyclePlatform(-1),
+      nextTab: () => cyclePlatform(1)
+    },
+    !showSettings
+  )
+
+  // Ctrl+F foca a busca
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const heading =
+    collection.kind === 'all'
+      ? (PLATFORM_TABS.find((t) => t.id === platform)?.label ?? 'Todos')
+      : collection.kind === 'favorites'
+        ? 'Favoritos'
+        : collection.kind === 'hidden'
+          ? 'Ocultos'
+          : collection.kind === 'status'
+            ? { backlog: 'Na fila', playing: 'Jogando', beaten: 'Zerados', completed: '100%', abandoned: 'Abandonados' }[collection.value]
+            : collection.value
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <h1>Biblioteca</h1>
-        <nav className="tabs">
-          <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
-            Todos <span>{present.length}</span>
+    <div className={`shell${selected ? ' with-panel' : ''}`}>
+      <Sidebar
+        games={present}
+        platform={platform}
+        collection={collection}
+        onPlatform={(p) => {
+          setPlatform(p)
+          setCollection({ kind: 'all' })
+        }}
+        onCollection={setCollection}
+      />
+
+      <main className="main">
+        <header className="toolbar">
+          <div className="title-block">
+            <h1>{heading}</h1>
+            <span className="count">{visible.length} {visible.length === 1 ? 'jogo' : 'jogos'}</span>
+          </div>
+          <input
+            ref={searchRef}
+            className="search"
+            type="search"
+            placeholder="Buscar  (Ctrl+F)"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <label className="sort">
+            <span>Ordenar</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {SORT_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="secondary" disabled={scanning} onClick={() => void scan()} title="Procurar jogos novos em C:\Games">
+            {scanning ? 'Escaneando…' : 'Escanear'}
           </button>
-          {PLATFORMS.map((p) => (
-            <button key={p} className={filter === p ? 'active' : ''} onClick={() => setFilter(p)}>
-              {p === 'pc' ? 'PC' : p.toUpperCase()} <span>{count(p)}</span>
-            </button>
-          ))}
-        </nav>
-        <button className="secondary" disabled={scanning} onClick={() => void scan()}>
-          {scanning ? 'Escaneando…' : 'Escanear C:\\Games'}
-        </button>
-      </header>
+          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
+            ⚙
+          </button>
+        </header>
 
-      {message && <p className={message.error ? 'status error' : 'status'}>{message.text}</p>}
-
-      <table className="games">
-        <thead>
-          <tr>
-            <th className="play-col" />
-            <th>Jogo</th>
-            <th>Plataforma</th>
-            <th className="num">Horas jogadas</th>
-            <th>Último</th>
-            <th className="num">Tamanho</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visible.map((g) => {
-            const isRunning = running.has(g.id)
-            const isLaunching = launching === g.id
-            return (
-              <tr key={g.id} className={isRunning ? 'running' : ''} onDoubleClick={() => void play(g)}>
-                <td className="play-col">
-                  <button
-                    className="play"
-                    disabled={isRunning || launching !== null}
-                    onClick={() => void play(g)}
-                    title={g.platform === 'pc' ? (g.exeCandidates[0]?.relPath ?? '') : 'Abre no emulador'}
-                  >
-                    {isRunning ? 'Jogando' : isLaunching ? 'Abrindo…' : '▶ Jogar'}
-                  </button>
-                </td>
-                <td>
-                  <strong>{g.title}</strong>
-                  <small>{g.rawName}</small>
-                </td>
-                <td>{PLATFORM_LABELS[g.platform]}</td>
-                <td className="num">{fmtPlaytime(g.playtimeSeconds)}</td>
-                <td className="muted">{isRunning ? 'agora' : fmtLastPlayed(g.lastPlayedAt)}</td>
-                <td className="num muted">{fmtSize(g.sizeBytes)}</td>
-              </tr>
-            )
-          })}
-          {visible.length === 0 && (
-            <tr>
-              <td colSpan={6} className="empty">
-                {filter === 'switch'
-                  ? 'Nenhum jogo de Switch ainda. Coloque os arquivos .nsp ou .xci em C:\\Games\\Switch\\Jogos e clique em Escanear.'
-                  : 'Nenhum jogo nesta plataforma ainda.'}
-              </td>
-            </tr>
+        <div className="grid-scroll">
+          {visible.length > 0 ? (
+            <div className="grid" ref={gridRef}>
+              {visible.map((g) => (
+                <GameCard
+                  key={g.id}
+                  game={g}
+                  focused={g.id === focusedId}
+                  selected={g.id === selectedId}
+                  running={running.has(g.id) || launching === g.id}
+                  showPlatform={platform === 'all'}
+                  onSelect={(id) => {
+                    setFocusedId(id)
+                    setSelectedId(id)
+                  }}
+                  onPlay={(id) => void play(id)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="empty">
+              {platform === 'switch' && collection.kind === 'all' && !search
+                ? 'Nenhum jogo de Switch ainda. Coloque os arquivos .nsp ou .xci em C:\\Games\\Switch\\Jogos e clique em Escanear.'
+                : search
+                  ? `Nada encontrado para "${search}".`
+                  : 'Nenhum jogo aqui.'}
+            </div>
           )}
-        </tbody>
-      </table>
+        </div>
+
+        <footer className="hints">
+          <span><kbd>Enter</kbd>/<kbd>A</kbd> jogar</span>
+          <span><kbd>I</kbd>/<kbd>Y</kbd> detalhes</span>
+          <span><kbd>Esc</kbd>/<kbd>B</kbd> voltar</span>
+          <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>LB</kbd><kbd>RB</kbd> plataforma</span>
+        </footer>
+      </main>
+
+      {selected && (
+        <DetailPanel
+          game={selected}
+          running={running.has(selected.id)}
+          launching={launching === selected.id}
+          allUserTags={userTags}
+          onPlay={() => void play(selected.id)}
+          onClose={() => setSelectedId(null)}
+          onPatch={(p) => void patch(selected.id, p)}
+          onGenre={(genre) => setCollection({ kind: 'genre', value: genre })}
+        />
+      )}
+
+      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {toast && <div className={`toast${toast.error ? ' error' : ''}`}>{toast.text}</div>}
     </div>
   )
 }

@@ -1,22 +1,38 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { GameRecord, ScanReport, SyncResult } from '../shared/types'
+import type { GamePatch, GameRecord, KeysInput, KeysStatus, KeysTestResult, ScanReport, SyncResult } from '../shared/types'
 
-export interface GameStatus {
+export interface GameRunStatus {
   gameId: number
   running: boolean
   seconds?: number
 }
 
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_e: IpcRendererEvent, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
 const api = {
   listGames: (): Promise<GameRecord[]> => ipcRenderer.invoke('library:list'),
+  getGame: (id: number): Promise<GameRecord | null> => ipcRenderer.invoke('library:get', id),
+  listTags: (): Promise<{ name: string; kind: 'user' | 'genre' }[]> => ipcRenderer.invoke('library:tags'),
   scan: (): Promise<{ report: ScanReport; sync: SyncResult }> => ipcRenderer.invoke('library:scan'),
+
   launch: (gameId: number): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('game:launch', gameId),
   runningGames: (): Promise<number[]> => ipcRenderer.invoke('game:running'),
-  onGameStatus: (cb: (status: GameStatus) => void): (() => void) => {
-    const listener = (_e: IpcRendererEvent, status: GameStatus): void => cb(status)
-    ipcRenderer.on('game:status', listener)
-    return () => ipcRenderer.removeListener('game:status', listener)
-  }
+  updateGame: (gameId: number, patch: GamePatch): Promise<GameRecord | null> =>
+    ipcRenderer.invoke('game:update', gameId, patch),
+  refetchMetadata: (gameId: number, term: string | null): Promise<void> =>
+    ipcRenderer.invoke('game:refetch', gameId, term),
+  openFolder: (gameId: number): Promise<void> => ipcRenderer.invoke('game:openFolder', gameId),
+
+  keysStatus: (): Promise<KeysStatus> => ipcRenderer.invoke('keys:status'),
+  saveKeys: (input: KeysInput): Promise<KeysTestResult> => ipcRenderer.invoke('keys:save', input),
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke('app:openExternal', url),
+
+  onGameStatus: (cb: (s: GameRunStatus) => void) => subscribe('game:status', cb),
+  onGameUpdated: (cb: (gameId: number) => void) => subscribe('game:updated', cb)
 }
 
 export type Api = typeof api

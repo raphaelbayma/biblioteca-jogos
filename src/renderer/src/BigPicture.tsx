@@ -6,7 +6,7 @@
  *   LB / RB             plataforma       Start ou Select   sair da tela cheia
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PLATFORM_LABELS, STATUS_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
+import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
 import { PillTabs, usePulse } from './motion'
@@ -193,6 +193,11 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
             )}
             {game.status && <span className="bp-chip">{STATUS_LABELS[game.status]}</span>}
             {game.favorite && <span className="bp-chip bp-fav">♥ Favorito</span>}
+            {game.rating !== null && (
+              <span className="bp-chip bp-score">
+                <Stars value={game.rating} size={15} /> {fmtRating(game.rating)}
+              </span>
+            )}
           </p>
           <div className="bp-actions">
             <button className={`bp-play ${playPulse}`} disabled={isRunning || isLaunching} onClick={() => play(game.id)}>
@@ -285,6 +290,18 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   <dd>{fmtSize(game.sizeBytes)}</dd>
                 </div>
               </dl>
+              <section className="bp-criteria" aria-label="Nota por critério">
+                {RATING_CRITERIA.map((k) => {
+                  const v = game.ratings[k] ?? null
+                  return (
+                    <div key={k} className={v === null ? 'unrated' : undefined}>
+                      <span className="bp-crit-label">{CRITERION_LABELS[k]}</span>
+                      <Stars value={v} size={20} label={`${CRITERION_LABELS[k]}: ${v === null ? 'sem nota' : `${fmtRating(v)} de 5`}`} />
+                      <b>{fmtRating(v)}</b>
+                    </div>
+                  )
+                })}
+              </section>
               {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
               {game.description && <p className="bp-desc">{game.description}</p>}
               <div className="bp-actions">

@@ -1376,3 +1376,19 @@ html:active-view-transition .panel { animation: none; }
   .star-rating.glow-a .star-fill svg, .star-rating.glow-b .star-fill svg { animation: none; }
   .star-hit:hover .star { transform: none; }
 }
+
+/* Nota por critério no modo tela cheia */
+.bp-chip.bp-score { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.bp-criteria { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.bp-criteria > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.bp-criteria > div.unrated { opacity: 0.5; }
+.bp-crit-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.bp-criteria b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.bp .star-empty svg path { fill: rgba(255, 255, 255, 0.16); stroke: rgba(255, 255, 255, 0.16); }

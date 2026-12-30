@@ -36,6 +36,16 @@ protocol.registerSchemesAsPrivileged([
 let db: ReturnType<typeof openDatabase>
 let launcher: GameLauncher
 let metadata: MetadataService
+
+/**
+ * Uma única vez: jogos de console com capa de caixa (libretro) voltam para a fila, agora que a capa
+ * vertical 600x900 do SteamGridDB tem preferência. Só roda com a chave do SteamGridDB configurada.
+ */
+function requeueBoxCovers(): void {
+  if (!keys.steamGridDb || getPref(db, 'covers.vertical') === '1') return
+  db.prepare(`UPDATE games SET meta_status = 'pending' WHERE platform <> 'pc' AND cover_source = 'libretro'`).run()
+  setPref(db, 'covers.vertical', '1')
+}
 let keys: MetadataKeys = { steamGridDb: null, igdb: null }
 let win: BrowserWindow | null = null
 let saves: SavesService
@@ -382,6 +392,7 @@ app.whenReady().then(() => {
         saveKeys(db, { igdbClientId: '', igdbClientSecret: '' })
       }
     }
+    requeueBoxCovers()
     result.queued = metadata.enqueueMissing()
     return result
   })
@@ -390,6 +401,7 @@ app.whenReady().then(() => {
   })
 
   createWindow()
+  requeueBoxCovers()
   metadata.enqueueMissing()
 
   app.on('activate', () => {

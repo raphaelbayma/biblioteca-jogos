@@ -2,7 +2,7 @@
  * Orquestra a busca de capas, arte de fundo e gêneros para cada jogo.
  *
  *   PC:          Steam (sem chave) -> SteamGridDB (capa que faltar) -> IGDB (gêneros que faltarem)
- *   GBA / NDS:   libretro (sem chave) -> IGDB (gêneros, descrição) -> SteamGridDB (capa/arte que faltar)
+ *   GBA / NDS:   SteamGridDB (capa vertical 600x900 + arte) -> libretro (caixa, sem chave) -> IGDB (gêneros, descrição)
  *   Switch:      IGDB -> SteamGridDB
  *
  * As imagens são baixadas para mediaDir()/<id>/ e servidas à interface pelo protocolo media://.
@@ -164,7 +164,9 @@ export class MetadataService {
       }
     }
 
-    // 1) Fontes sem chave
+    let sgdbTried = false
+
+    // 1) Capa e arte principais
     if (game.platform === 'pc') {
       // Com termo personalizado, refaz a busca em vez de reaproveitar o appid antigo.
       const appid = game.meta_term ? (await searchSteam(term))?.appid : (game.steam_appid ?? (await searchSteam(term))?.appid)
@@ -180,8 +182,20 @@ export class MetadataService {
           f.releaseDate = details.releaseDate
         }
       }
-    } else if (libretroSupports(game.platform)) {
-      setCover(await libretroCover(game.platform, game.meta_term ? term : game.raw_name, term, game.region), 'libretro')
+    } else {
+      // Consoles: capa vertical 600x900 do SteamGridDB primeiro, no mesmo formato das capas de PC.
+      // A caixa do libretro (quadrada ou deitada) fica como reserva.
+      if (keys.steamGridDb) {
+        sgdbTried = true
+        const id = await sgdbFindGame(keys.steamGridDb, term, null).catch(() => null)
+        if (id) {
+          setCover(await sgdbCover(keys.steamGridDb, id).catch(() => null), 'steamgriddb')
+          f.heroUrl = await sgdbHero(keys.steamGridDb, id).catch(() => null)
+        }
+      }
+      if (libretroSupports(game.platform)) {
+        setCover(await libretroCover(game.platform, game.meta_term ? term : game.raw_name, term, game.region), 'libretro')
+      }
     }
 
     // 2) IGDB: gêneros e descrição que faltarem; capa como último recurso
@@ -199,7 +213,7 @@ export class MetadataService {
     }
 
     // 3) SteamGridDB: capa e arte de fundo que faltarem
-    if (keys.steamGridDb && (!f.coverUrl || !f.heroUrl)) {
+    if (keys.steamGridDb && !sgdbTried && (!f.coverUrl || !f.heroUrl)) {
       const id = await sgdbFindGame(keys.steamGridDb, term, f.steamAppid).catch(() => null)
       if (id) {
         if (!f.coverUrl) setCover(await sgdbCover(keys.steamGridDb, id).catch(() => null), 'steamgriddb')

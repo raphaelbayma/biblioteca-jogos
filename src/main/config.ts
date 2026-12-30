@@ -17,7 +17,8 @@ export const DEFAULT_CONFIG: LibraryConfig = {
       emulator: {
         // Hoje o mGBA está instalado em Program Files; se um dia ficar portátil dentro de GBA\, é achado primeiro.
         candidates: ['GBA\\mGBA\\mGBA.exe', 'C:\\Program Files\\mGBA\\mGBA.exe', 'C:\\Program Files (x86)\\mGBA\\mGBA.exe'],
-        args: ['{rom}']
+        // -C fullscreen=0: o mGBA lembra a última tela cheia na configuração dele; isto força a janela.
+        args: ['-C', 'fullscreen=0', '{rom}']
       },
       ownedDirs: ['GBA']
     },

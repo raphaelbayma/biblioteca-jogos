@@ -46,7 +46,7 @@ export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRe
     // Caixas de GBA/DS não são 2:3: a capa entra inteira sobre um fundo desfocado dela mesma.
     const boxArt = game.platform !== 'pc' && game.coverSource === 'libretro'
     return (
-      <div className={`cover ${size}`}>
+      <div className={`cover cover-${size}`}>
         {boxArt && <img className="cover-blur" src={game.coverUrl} alt="" aria-hidden draggable={false} loading="lazy" decoding="async" />}
         <RevealImg key={game.coverUrl} className={boxArt ? 'cover-img contain' : 'cover-img'} src={game.coverUrl} />
       </div>
@@ -55,7 +55,7 @@ export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRe
   const hue = hueFor(game.title)
   return (
     <div
-      className={`cover ${size} placeholder ${game.metaStatus === 'pending' ? 'loading' : ''}`}
+      className={`cover cover-${size} placeholder ${game.metaStatus === 'pending' ? 'loading' : ''}`}
       style={{ background: `linear-gradient(160deg, hsl(${hue} 35% 28%), hsl(${(hue + 40) % 360} 30% 14%))` }}
     >
       <span>{game.title}</span>

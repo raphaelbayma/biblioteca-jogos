@@ -284,7 +284,7 @@ kbd {
 .panel-close:hover { background: rgba(10, 14, 18, 0.95); }
 .panel-head { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 16px; padding: 0 22px 16px; }
 .panel-cover { width: 96px; flex-shrink: 0; }
-.cover.panel { box-shadow: 0 6px 20px var(--shadow); }
+.cover.cover-panel { box-shadow: 0 6px 20px var(--shadow); }
 .panel-head h2 { margin: 0; font-size: 21px; line-height: 1.2; text-shadow: var(--hero-text-shadow); }
 .panel-sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
 
@@ -878,15 +878,23 @@ button.chip:hover { background: color-mix(in srgb, var(--surface-2) 82%, var(--t
 .modal { animation: modal-in 240ms var(--ease-out); }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
-.panel { animation: panel-in 260ms var(--ease-out); }
 @keyframes panel-in { from { opacity: 0; transform: translateX(24px); } }
+@keyframes panel-out { to { opacity: 0; transform: translateX(24px); } }
 
 /* ---------- Capa do cartão vira capa do painel (View Transitions) ---------- */
 .panel-cover .cover { view-transition-name: game-cover; }
 ::view-transition-group(game-cover), ::view-transition-group(suggest-cover) { animation-duration: 340ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; }
-/* Durante a transição, a animação própria do painel atrapalharia: a transição já cuida dela. */
-html:active-view-transition .panel { animation: none; }
+/*
+ * Abrir/fechar o painel: o painel é uma camada própria que desliza, e o resto da tela troca de uma vez.
+ * O esmaecimento cruzado da tela inteira deixava a grade "fantasma" (6 colunas sumindo sobre 4 aparecendo).
+ * O painel não tem animação CSS própria: ela recomeçava quando a transição acabava e o painel piscava.
+ */
+.panel { view-transition-name: game-panel; }
+html.vt-panel::view-transition-old(root) { display: none; }
+html.vt-panel::view-transition-new(root) { animation: none; }
+::view-transition-new(game-panel) { animation: panel-in 260ms var(--ease-out); }
+::view-transition-old(game-panel) { animation: panel-out 180ms ease-in forwards; }
 
 /* ---------- Lei de Fitts: alvos maiores onde se clica muito ---------- */
 .panel-close { width: 36px; height: 36px; }

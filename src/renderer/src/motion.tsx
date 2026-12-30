@@ -11,13 +11,17 @@ export const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-
  * Expande o mesmo elemento: o que tem `view-transition-name` igual antes e depois
  * da mudança é animado de uma posição para a outra (ex.: capa do cartão -> capa do painel).
  */
-export function withViewTransition(update: () => void): void {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
+export function withViewTransition(update: () => void, htmlClass?: string): void {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }
   if (!doc.startViewTransition || reducedMotion()) {
     update()
     return
   }
-  doc.startViewTransition(() => flushSync(update))
+  // Uma classe no <html> só durante a transição permite estilos próprios para cada tipo de troca.
+  const root = document.documentElement
+  if (htmlClass) root.classList.add(htmlClass)
+  const t = doc.startViewTransition(() => flushSync(update))
+  if (htmlClass) void t.finished.finally(() => root.classList.remove(htmlClass))
 }
 
 /** Dá um nome de transição a um elemento só durante a próxima troca de tela. */

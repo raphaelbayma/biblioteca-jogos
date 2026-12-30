@@ -197,7 +197,7 @@ export function App(): React.JSX.Element {
         if (opening && cardCover instanceof HTMLElement) cardCover.style.viewTransitionName = ''
         setSelectedId(id)
         if (closing) tagForTransition(cardCover, 'game-cover')
-      })
+      }, 'vt-panel')
     },
     [selectedId]
   )

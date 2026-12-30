@@ -5,14 +5,15 @@
  *   Y                   detalhes         B   voltar
  *   LB / RB             plataforma       Start ou Select   sair da tela cheia
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
-import { PillTabs, usePulse } from './motion'
+import { PillTabs, tagForTransition, usePulse, withViewTransition } from './motion'
 import { PLATFORM_TABS } from './Sidebar'
 import { useNavigation } from './useNavigation'
 import { fmtRating, Stars } from './StarRating'
+import { useFlip } from './useFlip'
 
 /** Cartões desenhados antes e depois da posição atual de cada fileira (a faixa pode ter milhares de jogos). */
 const BP_BEHIND = 3
@@ -32,6 +33,73 @@ interface Row {
 }
 
 type Bump = { key: string; dir: 'left' | 'right' | 'up' | 'down'; n: number } | null
+
+const bpCardId = (el: HTMLElement): string => el.dataset.id ?? ''
+
+/**
+ * Uma fileira de capas. Quando a ordem muda (ex.: o jogo que você acabou de fechar sobe em
+ * "Continuar jogando"), as capas deslizam até o novo lugar, como na biblioteca.
+ */
+const BpRow = memo(function BpRow({
+  row,
+  ri,
+  current,
+  col,
+  running,
+  bump,
+  onPick,
+  onPlay
+}: {
+  row: Row
+  ri: number
+  current: boolean
+  col: number
+  running: Set<number>
+  bump: Bump
+  onPick: (ri: number, ci: number) => void
+  onPlay: (id: number) => void
+}): React.JSX.Element {
+  const stripRef = useRef<HTMLDivElement>(null)
+  const orderKey = useMemo(() => row.games.map((g) => g.id).join(','), [row.games])
+  useFlip(stripRef, '.bp-card', bpCardId, orderKey)
+
+  // Só os cartões perto da tela entram no DOM (a faixa pode ter milhares de jogos).
+  const offset = Math.max(0, col - 2)
+  const start = Math.max(0, offset - BP_BEHIND)
+  const slice = row.games.slice(start, offset + BP_AHEAD)
+  return (
+    <section className={`bp-row${current ? ' current' : ''}`} data-row={ri} style={{ '--i': ri } as React.CSSProperties}>
+      <h2>{row.title}</h2>
+      <div className="bp-track">
+        <div
+          ref={stripRef}
+          className="bp-strip"
+          style={{
+            transform: `translateX(calc(${-offset} * (var(--bp-card) + var(--bp-gap))))`,
+            paddingLeft: `calc(${start} * (var(--bp-card) + var(--bp-gap)))`
+          }}
+        >
+          {slice.map((g, j) => {
+            const ci = start + j
+            const focused = current && ci === col
+            const b = focused && bump?.key === `${ri}:${ci}` ? bump : null
+            return (
+              <div
+                key={`${g.id}-${b?.n ?? 0}`}
+                data-id={g.id}
+                className={`bp-card${focused ? ' focused' : ''}${running.has(g.id) ? ' running' : ''}${b ? ` bump-${b.dir}` : ''}`}
+                onClick={() => onPick(ri, ci)}
+                onDoubleClick={() => onPlay(g.id)}
+              >
+                <Cover game={g} />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+})
 
 function Btn({ k, children }: { k: 'A' | 'B' | 'Y' | 'X' | 'LB' | 'RB' | 'Start'; children: React.ReactNode }): React.JSX.Element {
   return (
@@ -121,6 +189,30 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
     pulsePlay()
     onPlay(id)
   }
+  const playRef = useRef(play)
+  playRef.current = play
+  const onRowPlay = useCallback((id: number) => playRef.current(id), [])
+
+  const pick = useCallback((ri: number, ci: number) => {
+    setRowIdx(ri)
+    setCols((c) => {
+      const n = [...c]
+      n[ri] = ci
+      return n
+    })
+  }, [])
+
+  /** Abre/fecha os detalhes com a capa em foco crescendo até a janela (e voltando), como na biblioteca. */
+  const toggleDetails = (open: boolean): void => {
+    if (open === details) return
+    const cardCover = rowsRef.current?.querySelector('.bp-card.focused .cover')
+    if (open) tagForTransition(cardCover, 'bp-cover')
+    withViewTransition(() => {
+      if (open && cardCover instanceof HTMLElement) cardCover.style.viewTransitionName = ''
+      setDetails(open)
+      if (!open) tagForTransition(cardCover, 'bp-cover')
+    })
+  }
 
   useNavigation(
     {
@@ -141,9 +233,9 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
         }
       },
       confirm: () => game && play(game.id),
-      details: () => game && setDetails((d) => !d),
+      details: () => game && toggleDetails(!details),
       back: () => {
-        if (details) return setDetails(false)
+        if (details) return toggleDetails(false)
         setHint(true)
         window.setTimeout(() => setHint(false), 2200)
       },
@@ -208,7 +300,7 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
               <span className="bp-key key-a">A</span>
               {isRunning ? 'Jogando' : isLaunching ? 'Abrindo…' : 'Jogar'}
             </button>
-            <button className="bp-ghost" onClick={() => setDetails(true)}>
+            <button className="bp-ghost" onClick={() => toggleDetails(true)}>
               <span className="bp-key key-y">Y</span>
               Detalhes
             </button>
@@ -221,50 +313,21 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
         </section>
       )}
 
-      <div className="bp-rows" ref={rowsRef}>
-        {rows.map((r, ri) => {
-          // Só os cartões perto da tela entram no DOM (a faixa pode ter milhares de jogos).
-          const offset = Math.max(0, (ri === rowIdx ? col : (cols[ri] ?? 0)) - 2)
-          const start = Math.max(0, offset - BP_BEHIND)
-          const slice = r.games.slice(start, offset + BP_AHEAD)
-          return (
-          <section key={r.title} className={`bp-row${ri === rowIdx ? ' current' : ''}`} data-row={ri}>
-            <h2>{r.title}</h2>
-            <div className="bp-track">
-              <div
-                className="bp-strip"
-                style={{
-                  transform: `translateX(calc(${-offset} * (var(--bp-card) + var(--bp-gap))))`,
-                  paddingLeft: `calc(${start} * (var(--bp-card) + var(--bp-gap)))`
-                }}
-              >
-                {slice.map((g, j) => {
-                  const ci = start + j
-                  const focused = ri === rowIdx && ci === col
-                  const b = focused && bump?.key === `${ri}:${ci}` ? bump : null
-                  return (
-                    <div
-                      key={`${g.id}-${b?.n ?? 0}`}
-                      className={`bp-card${focused ? ' focused' : ''}${running.has(g.id) ? ' running' : ''}${b ? ` bump-${b.dir}` : ''}`}
-                      onClick={() => {
-                        setRowIdx(ri)
-                        setCols((c) => {
-                          const n = [...c]
-                          n[ri] = ci
-                          return n
-                        })
-                      }}
-                      onDoubleClick={() => play(g.id)}
-                    >
-                      <Cover game={g} />
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </section>
-          )
-        })}
+      {/* key={platform}: ao trocar de plataforma as fileiras entram de novo, uma após a outra. */}
+      <div className="bp-rows" ref={rowsRef} key={platform}>
+        {rows.map((r, ri) => (
+          <BpRow
+            key={r.title}
+            row={r}
+            ri={ri}
+            current={ri === rowIdx}
+            col={ri === rowIdx ? col : (cols[ri] ?? 0)}
+            running={running}
+            bump={ri === rowIdx ? bump : null}
+            onPick={pick}
+            onPlay={onRowPlay}
+          />
+        ))}
       </div>
 
       <footer className="bp-bottom">
@@ -278,7 +341,7 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
       {hint && <div className="bp-toast">Pressione Start ou Select para sair da tela cheia</div>}
 
       {details && game && (
-        <div className="bp-details-backdrop" onClick={() => setDetails(false)}>
+        <div className="bp-details-backdrop" onClick={() => toggleDetails(false)}>
           <article className="bp-details" onClick={(e) => e.stopPropagation()}>
             <div className="bp-details-cover">
               <Cover game={game} size="panel" />
@@ -323,7 +386,7 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   <span className="bp-key key-a">A</span>
                   {isRunning ? 'Jogando' : 'Jogar'}
                 </button>
-                <button className="bp-ghost" onClick={() => setDetails(false)}>
+                <button className="bp-ghost" onClick={() => toggleDetails(false)}>
                   <span className="bp-key key-b">B</span>
                   Voltar
                 </button>

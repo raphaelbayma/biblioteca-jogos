@@ -7,6 +7,8 @@
  * página não conta como movimento. Um ResizeObserver mantém essas posições em dia quando a janela
  * muda de tamanho sem mudar a ordem (aí não há animação, só a nova medida).
  * Se uma mudança chega no meio de outra, o elemento parte de onde está na tela, sem pulo.
+ * Anima a propriedade `translate` (e não `transform`), que se soma a transforms próprios do elemento,
+ * como o cartão em foco ampliado no modo tela cheia.
  */
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { reducedMotion } from './motion'
@@ -53,7 +55,7 @@ export function useFlip(
       const prev = running.current.get(el)
       if (!from) {
         if (prev) continue
-        const a = el.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], {
+        const a = el.animate([{ opacity: 0, scale: '0.96' }, { opacity: 1, scale: '1' }], {
           duration: FLIP_MS * 0.8,
           delay: 60,
           easing: EASE,
@@ -67,15 +69,15 @@ export function useFlip(
       let ox = 0
       let oy = 0
       if (prev && prev.playState === 'running') {
-        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform)
-        ox = m.m41
-        oy = m.m42
+        const [tx = '0', ty = '0'] = getComputedStyle(el).translate.split(' ')
+        ox = parseFloat(tx) || 0
+        oy = parseFloat(ty) || 0
         prev.cancel()
       }
       const dx = from.x - to.x + ox
       const dy = from.y - to.y + oy
       if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
-      const a = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: FLIP_MS, easing: EASE })
+      const a = el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: FLIP_MS, easing: EASE })
       running.current.set(el, a)
       a.onfinish = () => running.current.delete(el)
     }

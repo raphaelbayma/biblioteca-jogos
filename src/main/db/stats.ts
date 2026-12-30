@@ -11,12 +11,13 @@ function weekStart(d: Date): Date {
   return x
 }
 
-export function getStats(db: DatabaseSync): StatsData {
+/** excludeHidden: com a pasta de ocultos trancada, jogos ocultos não entram em nenhum número. */
+export function getStats(db: DatabaseSync, excludeHidden = false): StatsData {
   const sessions = db
     .prepare(`
       SELECT s.id, s.game_id, s.started_at, s.ended_at, s.seconds, s.manual, g.title, g.platform
         FROM sessions s JOIN games g ON g.id = s.game_id
-       WHERE g.missing = 0`)
+       WHERE g.missing = 0${excludeHidden ? " AND g.hidden = 0" : ""}`)
     .all() as {
     id: number
     game_id: number

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { GameRecord, SessionRecord } from '../../shared/types'
+import { HoldButton } from './controls'
 import { fmtPlaytime } from './format'
 
 interface Props {
@@ -25,7 +26,6 @@ function fmtSessionDate(iso: string): string {
 export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionRecord[]>([])
   const [showAll, setShowAll] = useState(false)
-  const [confirmId, setConfirmId] = useState<number | null>(null)
   const [hours, setHours] = useState('')
   const [minutes, setMinutes] = useState('')
   const [editingManual, setEditingManual] = useState(false)
@@ -37,7 +37,6 @@ export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
 
   useEffect(() => {
     setShowAll(false)
-    setConfirmId(null)
     setEditingManual(false)
   }, [game.id])
 
@@ -60,8 +59,6 @@ export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
   }
 
   async function remove(id: number): Promise<void> {
-    if (confirmId !== id) return setConfirmId(id)
-    setConfirmId(null)
     onChanged(await window.api.deleteSession(id, game.id))
   }
 
@@ -124,14 +121,14 @@ export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
               <span>{fmtSessionDate(s.startedAt)}</span>
               <span className="session-dur">{s.endedAt ? fmtPlaytime(s.seconds, '< 1 min') : 'agora'}</span>
               {s.endedAt && (
-                <button
-                  className={`session-act${confirmId === s.id ? ' danger' : ''}`}
-                  onClick={() => void remove(s.id)}
-                  onBlur={() => setConfirmId(null)}
-                  title={confirmId === s.id ? 'Clique de novo para apagar' : 'Apagar sessão'}
+                <HoldButton
+                  className="session-hold"
+                  duration={800}
+                  title="Segure para apagar esta sessão"
+                  onConfirm={() => void remove(s.id)}
                 >
-                  {confirmId === s.id ? 'Apagar?' : '✕'}
-                </button>
+                  ✕
+                </HoldButton>
               )}
             </li>
           ))}

@@ -129,3 +129,8 @@ export async function igdbTest(keys: IgdbKeys): Promise<void> {
   token = null
   await query(keys, 'fields name; limit 1;')
 }
+
+/** Nome de gênero do IGDB em português (o mesmo usado nas tags da biblioteca). */
+export function genrePt(name: string): string {
+  return GENRE_PT[name] ?? name
+}

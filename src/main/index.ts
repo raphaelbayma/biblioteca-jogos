@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } from 'electron'
 import { PLATFORM_LABELS, type GamePatch, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
 import { DiscordPresence } from './discord'
+import { Privacy } from './privacy'
 import { SavesService } from './saves'
 import { clearDismissed, dismissSuggestion, getSuggestions } from './suggestions'
 import { DEFAULT_CONFIG, dataDir, mediaDir } from './config'
@@ -38,6 +39,14 @@ let metadata: MetadataService
 let keys: MetadataKeys = { steamGridDb: null, igdb: null }
 let win: BrowserWindow | null = null
 let saves: SavesService
+let privacy: Privacy
+let lockTimer: NodeJS.Timeout | null = null
+const AUTO_LOCK_MS = 10 * 60 * 1000
+
+/** Com a pasta de ocultos trancada, jogos ocultos não saem do processo principal. */
+function visible<T extends { hidden: boolean }>(list: T[]): T[] {
+  return privacy.isLocked() ? list.filter((g) => !g.hidden) : list
+}
 const discord = new DiscordPresence()
 
 /** Application ID do Discord: o do usuário, se ele configurou um. */
@@ -50,7 +59,7 @@ function discordClientId(): string | null {
 function showPresence(gameId: number): void {
   const clientId = discordClientId()
   if (!clientId) return
-  const g = db.prepare('SELECT title, platform, cover_remote FROM games WHERE id = ?').get(gameId) as
+  const g = db.prepare('SELECT title, platform, cover_remote FROM games WHERE id = ? AND hidden = 0').get(gameId) as
     | { title: string; platform: PlatformId; cover_remote: string | null }
     | undefined
   if (!g) return
@@ -91,6 +100,19 @@ function createWindow(): void {
     }
   })
   win.on('closed', () => (win = null))
+  // Pasta de ocultos tranca sozinha depois de 10 min com a janela em segundo plano.
+  win.on('blur', () => {
+    if (lockTimer || !privacy.hasPassword() || privacy.isLocked()) return
+    lockTimer = setTimeout(() => {
+      lockTimer = null
+      privacy.lock()
+      send('privacy:changed', privacy.status())
+    }, AUTO_LOCK_MS)
+  })
+  win.on('focus', () => {
+    if (lockTimer) clearTimeout(lockTimer)
+    lockTimer = null
+  })
   win.once('ready-to-show', () => {
     if (area.width < 1440 || area.height < 900) win?.maximize()
     win?.show()
@@ -119,6 +141,7 @@ app.whenReady().then(() => {
   })
 
   db = openDatabase()
+  privacy = new Privacy(db)
   closeDanglingSessions(db)
   keys = loadKeys(db)
 
@@ -156,7 +179,6 @@ app.whenReady().then(() => {
     documents: app.getPath('documents')
   })
 
-  // Saves
   const wrap = async <T>(job: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
     try {
       return { ok: true, value: await job() }
@@ -164,6 +186,42 @@ app.whenReady().then(() => {
       return { ok: false, error: (err as Error).message }
     }
   }
+
+  // Pasta de ocultos com senha
+  ipcMain.handle('privacy:status', () => privacy.status())
+  ipcMain.handle('privacy:unlock', (_e, password: string) =>
+    wrap(async () => {
+      if (!(await privacy.unlock(password))) throw new Error('Senha incorreta.')
+      return privacy.status()
+    })
+  )
+  ipcMain.handle('privacy:lock', () => {
+    privacy.lock()
+    return privacy.status()
+  })
+  ipcMain.handle('privacy:setPassword', (_e, current: string | null, next: string) =>
+    wrap(async () => {
+      await privacy.setPassword(current, next)
+      return privacy.status()
+    })
+  )
+  ipcMain.handle('privacy:removePassword', (_e, current: string) =>
+    wrap(async () => {
+      await privacy.removePassword(current)
+      return privacy.status()
+    })
+  )
+
+  // Abre a pasta onde as ROMs de uma plataforma devem ficar (usado no Descobrir).
+  ipcMain.handle('app:openPlatformFolder', async (_e, platform: PlatformId) => {
+    const { mkdir } = await import('node:fs/promises')
+    const p = DEFAULT_CONFIG.platforms.find((x) => x.id === platform)
+    const dir = p?.romDirs[0] ? join(DEFAULT_CONFIG.root, p.romDirs[0]) : DEFAULT_CONFIG.root
+    await mkdir(dir, { recursive: true })
+    void shell.openPath(dir)
+  })
+
+  // Saves
   ipcMain.handle('saves:info', (_e, gameId: number) => wrap(() => saves.info(gameId)))
   ipcMain.handle('saves:backup', (_e, gameId: number) => wrap(() => saves.backup(gameId, 'manual')))
   ipcMain.handle('saves:restore', (_e, gameId: number, backupId: string) =>
@@ -237,8 +295,8 @@ app.whenReady().then(() => {
   })
 
   // Biblioteca
-  ipcMain.handle('library:list', () => listGames(db))
-  ipcMain.handle('library:get', (_e, id: number) => listGames(db, id)[0] ?? null)
+  ipcMain.handle('library:list', () => visible(listGames(db)))
+  ipcMain.handle('library:get', (_e, id: number) => visible(listGames(db, id))[0] ?? null)
   ipcMain.handle('library:tags', () => listAllTags(db))
   ipcMain.handle('library:scan', async () => {
     const report = await scanLibrary(DEFAULT_CONFIG)
@@ -273,7 +331,7 @@ app.whenReady().then(() => {
   })
 
   // Sessões e estatísticas
-  ipcMain.handle('stats:get', () => getStats(db))
+  ipcMain.handle('stats:get', () => getStats(db, privacy.isLocked()))
   ipcMain.handle('sessions:list', (_e, gameId: number) => listSessions(db, gameId))
   ipcMain.handle('sessions:setManual', (_e, gameId: number, seconds: number) => {
     setManualSeconds(db, gameId, Math.max(0, Math.min(seconds, 100_000 * 3600)))

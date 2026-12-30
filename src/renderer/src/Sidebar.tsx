@@ -1,5 +1,7 @@
-import type { GameRecord, GameStatus, PlatformId } from '../../shared/types'
+import { useState } from 'react'
+import type { GameRecord, GameStatus, PlatformId, PrivacyStatus } from '../../shared/types'
 import { STATUS_LABELS } from '../../shared/types'
+import { Icon, PillTabs } from './motion'
 
 export type Collection =
   | { kind: 'all' }
@@ -23,17 +25,22 @@ export function sameCollection(a: Collection, b: Collection): boolean {
 
 export type View = 'library' | 'stats' | 'discover'
 
+/** Quantos itens de cada lista longa aparecem antes do "ver todos" (menos escolhas na tela de uma vez). */
+const SHORT_LIST = 6
+
 interface Props {
   games: GameRecord[] // presentes no disco (sem filtro)
   view: View
   platform: PlatformId | 'all'
   collection: Collection
+  privacy: PrivacyStatus
   onView: (v: View) => void
   onPlatform: (p: PlatformId | 'all') => void
   onCollection: (c: Collection) => void
 }
 
-export function Sidebar({ games, view, platform, collection, onView, onPlatform, onCollection }: Props): React.JSX.Element {
+export function Sidebar({ games, view, platform, collection, privacy, onView, onPlatform, onCollection }: Props): React.JSX.Element {
+  const [expanded, setExpanded] = useState<{ tags: boolean; genres: boolean }>({ tags: false, genres: false })
   const inLibrary = view === 'library'
   const visible = games.filter((g) => !g.hidden)
   const inPlatform = visible.filter((g) => platform === 'all' || g.platform === platform)
@@ -46,68 +53,98 @@ export function Sidebar({ games, view, platform, collection, onView, onPlatform,
     for (const x of g.tags) tags.set(x, (tags.get(x) ?? 0) + 1)
     if (g.status) statuses.set(g.status, (statuses.get(g.status) ?? 0) + 1)
   }
-  const sorted = (m: Map<string, number>): [string, number][] =>
-    [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
 
-  const item = (c: Collection, label: string, count: number): React.JSX.Element => (
+  const item = (c: Collection, label: React.ReactNode, count: number | null): React.JSX.Element => (
     <li key={`${c.kind}:${'value' in c ? c.value : ''}`}>
       <button className={inLibrary && sameCollection(c, collection) ? 'active' : ''} onClick={() => onCollection(c)}>
         <span>{label}</span>
-        <em>{count}</em>
+        {count !== null && <em>{count}</em>}
       </button>
     </li>
   )
 
+  /** Lista longa: os mais usados primeiro, o resto atrás de "ver todos". O item ativo nunca some. */
+  const longList = (key: 'tags' | 'genres', m: Map<string, number>, kind: 'tag' | 'genre'): React.JSX.Element => {
+    const byCount = [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+    const open = expanded[key] || byCount.length <= SHORT_LIST + 1
+    const shown = open
+      ? [...byCount].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+      : byCount.filter(([name], i) => i < SHORT_LIST || ('value' in collection && collection.value === name))
+    return (
+      <>
+        <ul>{shown.map(([name, n]) => item({ kind, value: name }, name, n))}</ul>
+        {byCount.length > SHORT_LIST + 1 && (
+          <button className="more-btn" onClick={() => setExpanded((e) => ({ ...e, [key]: !e[key] }))}>
+            {expanded[key] ? 'Mostrar menos' : `Ver todos (${byCount.length})`}
+          </button>
+        )}
+      </>
+    )
+  }
+
   const hiddenCount = games.filter((g) => g.hidden).length
   const favCount = inPlatform.filter((g) => g.favorite).length
+  const showHidden = privacy.hasPassword || hiddenCount > 0
 
   return (
     <aside className="sidebar">
-      <nav className="views" aria-label="Seções">
-        <button className={inLibrary ? 'active' : ''} onClick={() => onView('library')}>
-          Biblioteca
-        </button>
-        <button className={view === 'stats' ? 'active' : ''} onClick={() => onView('stats')}>
-          Estatísticas
-        </button>
-        <button className={view === 'discover' ? 'active' : ''} onClick={() => onView('discover')}>
-          Descobrir
-        </button>
-      </nav>
+      <PillTabs<View>
+        label="Seções"
+        className="views"
+        value={view}
+        onChange={onView}
+        items={[
+          { id: 'library', label: 'Biblioteca' },
+          { id: 'stats', label: 'Estatísticas' },
+          { id: 'discover', label: 'Descobrir' }
+        ]}
+      />
 
       <h3>Plataformas</h3>
-      <ul>
-        {PLATFORM_TABS.map((p) => (
-          <li key={p.id}>
-            <button className={inLibrary && platform === p.id ? 'active' : ''} onClick={() => onPlatform(p.id)}>
+      <PillTabs<PlatformId | 'all'>
+        label="Plataformas"
+        vertical
+        className="side-pills"
+        value={inLibrary && collection.kind === 'all' ? platform : null}
+        onChange={onPlatform}
+        items={PLATFORM_TABS.map((p) => ({
+          id: p.id,
+          label: (
+            <>
               <span>{p.label}</span>
               <em>{p.id === 'all' ? visible.length : visible.filter((g) => g.platform === p.id).length}</em>
-            </button>
-          </li>
-        ))}
-      </ul>
+            </>
+          )
+        }))}
+      />
 
-      <h3>Coleções</h3>
+      {(favCount > 0 || statuses.size > 0 || showHidden) && <h3>Coleções</h3>}
       <ul>
-        {item({ kind: 'all' }, 'Todos os jogos', inPlatform.length)}
         {favCount > 0 && item({ kind: 'favorites' }, 'Favoritos', favCount)}
         {(Object.keys(STATUS_LABELS) as GameStatus[])
           .filter((s) => statuses.has(s))
           .map((s) => item({ kind: 'status', value: s }, STATUS_LABELS[s], statuses.get(s)!))}
-        {hiddenCount > 0 && item({ kind: 'hidden' }, 'Ocultos', hiddenCount)}
+        {showHidden &&
+          item(
+            { kind: 'hidden' },
+            <span className="hidden-label">
+              Ocultos {privacy.hasPassword && (privacy.locked ? Icon.lock : Icon.unlock)}
+            </span>,
+            privacy.locked ? null : hiddenCount
+          )}
       </ul>
 
       {tags.size > 0 && (
         <>
           <h3>Minhas tags</h3>
-          <ul>{sorted(tags).map(([name, n]) => item({ kind: 'tag', value: name }, name, n))}</ul>
+          {longList('tags', tags, 'tag')}
         </>
       )}
 
       {genres.size > 0 && (
         <>
           <h3>Gêneros</h3>
-          <ul>{sorted(genres).map(([name, n]) => item({ kind: 'genre', value: name }, name, n))}</ul>
+          {longList('genres', genres, 'genre')}
         </>
       )}
     </aside>

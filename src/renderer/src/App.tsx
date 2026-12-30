@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { GamePatch, GameRecord, PlatformId } from '../../shared/types'
+import type { GamePatch, GameRecord, PlatformId, PrivacyStatus } from '../../shared/types'
 import { DetailPanel } from './DetailPanel'
 import { DiscoverView } from './DiscoverView'
-import { GameCard } from './GameCard'
-import { SettingsModal } from './SettingsModal'
+import { GameCard, type BumpDir } from './GameCard'
+import { Icon, Menu, SearchExpand, tagForTransition, withViewTransition, type MenuItem } from './motion'
+import { PasswordDialog, UnlockDialog } from './PrivacyDialogs'
+import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
 import { StatsView } from './StatsView'
 import { fold } from './format'
@@ -58,6 +60,24 @@ function matchesCollection(g: GameRecord, c: Collection): boolean {
   }
 }
 
+/** Aplica um patch localmente, antes da resposta do banco (resposta em < 100 ms na tela). */
+function applyPatch(g: GameRecord, p: GamePatch): GameRecord {
+  const next = { ...g }
+  if (p.favorite !== undefined) next.favorite = p.favorite
+  if (p.hidden !== undefined) next.hidden = p.hidden
+  if (p.rating !== undefined) next.rating = p.rating
+  if (p.status !== undefined) next.status = p.status
+  if (p.tags !== undefined) next.tags = p.tags
+  if (p.title) next.title = p.title
+  return next
+}
+
+interface Toast {
+  text: string
+  error?: boolean
+  action?: { label: string; run: () => void }
+}
+
 export function App(): React.JSX.Element {
   const [games, setGames] = useState<GameRecord[]>([])
   const [platform, setPlatform] = useState<PlatformId | 'all'>('all')
@@ -69,12 +89,17 @@ export function App(): React.JSX.Element {
   const [running, setRunning] = useState<Set<number>>(new Set())
   const [launching, setLaunching] = useState<number | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [showSettings, setShowSettings] = useState(false)
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
   const [view, setView] = useState<View>('library')
   const [statsVersion, setStatsVersion] = useState(0)
+  const [bump, setBump] = useState<{ id: number; dir: BumpDir; n: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: (MenuItem | 'sep')[]; label: string } | null>(null)
+  const [privacy, setPrivacy] = useState<PrivacyStatus>({ hasPassword: false, locked: false })
+  const [dialog, setDialog] = useState<'unlock' | 'password' | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const toastTimer = useRef<number | null>(null)
 
   const present = useMemo(() => games.filter((g) => !g.missing), [games])
 
@@ -92,9 +117,10 @@ export function App(): React.JSX.Element {
   const selected = selectedId !== null ? (games.find((g) => g.id === selectedId) ?? null) : null
   const userTags = useMemo(() => [...new Set(games.flatMap((g) => g.tags))].sort(), [games])
 
-  const flash = useCallback((text: string, error = false) => {
-    setToast({ text, error })
-    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), error ? 7000 : 4000)
+  const flash = useCallback((t: Toast) => {
+    setToast(t)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(null), t.error ? 7000 : t.action ? 6000 : 4000)
   }, [])
 
   const refreshAll = useCallback(async () => setGames(await window.api.listGames()), [])
@@ -109,7 +135,7 @@ export function App(): React.JSX.Element {
     try {
       const { report, sync } = await window.api.scan()
       await refreshAll()
-      flash(`${report.games.length} jogos · ${sync.added} novos${sync.markedMissing ? ` · ${sync.markedMissing} removidos` : ''}`)
+      flash({ text: `${report.games.length} jogos · ${sync.added} novos${sync.markedMissing ? ` · ${sync.markedMissing} removidos` : ''}` })
     } finally {
       setScanning(false)
     }
@@ -121,14 +147,52 @@ export function App(): React.JSX.Element {
       setLaunching(id)
       const r = await window.api.launch(id)
       setLaunching(null)
-      if (!r.ok) flash(r.error ?? 'Não foi possível abrir o jogo.', true)
+      if (!r.ok) flash({ text: r.error ?? 'Não foi possível abrir o jogo.', error: true })
     },
     [running, launching, flash]
   )
 
   const patch = useCallback(
-    async (id: number, p: GamePatch) => replaceGame(await window.api.updateGame(id, p)),
+    async (id: number, p: GamePatch) => {
+      setGames((prev) => prev.map((x) => (x.id === id ? applyPatch(x, p) : x)))
+      replaceGame(await window.api.updateGame(id, p))
+    },
     [replaceGame]
+  )
+
+  /** Abre/fecha o painel com a capa do cartão "crescendo" até o painel (e voltando). */
+  const openPanel = useCallback(
+    (id: number | null, from?: HTMLElement | null) => {
+      const opening = id !== null && selectedId === null
+      const closing = id === null && selectedId !== null
+      if (!opening && !closing) return setSelectedId(id)
+      const cardCover = (from ?? gridRef.current?.querySelector(`[data-game-id="${id ?? selectedId}"]`))?.querySelector('.cover')
+      if (opening) tagForTransition(cardCover, 'game-cover')
+      withViewTransition(() => {
+        // A foto "antes" já foi tirada aqui: o nome passa do cartão para o painel (ou volta para o cartão).
+        if (opening && cardCover instanceof HTMLElement) cardCover.style.viewTransitionName = ''
+        setSelectedId(id)
+        if (closing) tagForTransition(cardCover, 'game-cover')
+      })
+    },
+    [selectedId]
+  )
+
+  const hideGame = useCallback(
+    (g: GameRecord) => {
+      const hide = !g.hidden
+      void patch(g.id, { hidden: hide })
+      if (hide) {
+        if (selectedId === g.id) setSelectedId(null)
+        flash({
+          text: privacy.hasPassword ? `"${g.title}" foi para a pasta protegida.` : `"${g.title}" foi para Ocultos.`,
+          action: { label: 'Desfazer', run: () => void patch(g.id, { hidden: false }) }
+        })
+      } else {
+        flash({ text: `"${g.title}" voltou para a biblioteca.` })
+      }
+    },
+    [patch, selectedId, flash, privacy.hasPassword]
   )
 
   // Carga inicial e eventos do processo principal
@@ -137,6 +201,7 @@ export function App(): React.JSX.Element {
       const list = await window.api.listGames()
       setGames(list)
       setRunning(new Set(await window.api.runningGames()))
+      setPrivacy(await window.api.privacyStatus())
       if (list.length === 0) await scan()
     })()
     const offStatus = window.api.onGameStatus((s) => {
@@ -150,11 +215,23 @@ export function App(): React.JSX.Element {
       setStatsVersion((v) => v + 1)
     })
     const offUpdated = window.api.onGameUpdated((id) => void window.api.getGame(id).then(replaceGame))
+    const offPrivacy = window.api.onPrivacyChanged((s) => setPrivacy(s))
     return () => {
       offStatus()
       offUpdated()
+      offPrivacy()
     }
   }, [])
+
+  // Trancou: some com os ocultos da tela e sai da pasta, se estava nela.
+  useEffect(() => {
+    void refreshAll()
+    setStatsVersion((v) => v + 1)
+    if (privacy.locked) {
+      setCollection((c) => (c.kind === 'hidden' ? { kind: 'all' } : c))
+      setSelectedId((id) => (id !== null && games.find((g) => g.id === id)?.hidden ? null : id))
+    }
+  }, [privacy.locked, privacy.hasPassword])
 
   // Mantém o foco num jogo visível
   useEffect(() => {
@@ -180,42 +257,82 @@ export function App(): React.JSX.Element {
     setPlatform(ids[(i + dir + ids.length) % ids.length]!)
   }
 
-  // Fora da biblioteca (Estatísticas, Descobrir) a grade não recebe navegação.
-  const inStats = view !== 'library'
+  const inLibrary = view === 'library'
+  const modalOpen = settingsTab !== null || dialog !== null || menu !== null
 
   useNavigation(
     {
       move: (dx, dy) => {
-        if (inStats || !visible.length) return
+        if (!inLibrary || !visible.length) return
+        const cols = columns()
         const i = Math.max(0, visible.findIndex((g) => g.id === focusedId))
-        const next = Math.min(visible.length - 1, Math.max(0, i + dx + dy * columns()))
+        const col = i % cols
+        // Bateu na borda: o cartão "estica" e volta, em vez de parecer travado.
+        const atEdge =
+          (dx < 0 && col === 0) ||
+          (dx > 0 && (col === cols - 1 || i === visible.length - 1)) ||
+          (dy < 0 && i - cols < 0) ||
+          (dy > 0 && i + cols > visible.length - 1 && Math.floor(i / cols) === Math.floor((visible.length - 1) / cols))
+        if (atEdge) {
+          const dir: BumpDir = dx < 0 ? 'left' : dx > 0 ? 'right' : dy < 0 ? 'up' : 'down'
+          setBump((b) => ({ id: visible[i]!.id, dir, n: (b?.n ?? 0) + 1 }))
+          return
+        }
+        const next = Math.min(visible.length - 1, Math.max(0, i + dx + dy * cols))
         setFocusedId(visible[next]!.id)
         if (selectedId !== null) setSelectedId(visible[next]!.id)
       },
-      confirm: () => !inStats && focusedId !== null && void play(focusedId),
-      details: () => !inStats && setSelectedId((cur) => (cur === null ? focusedId : null)),
+      confirm: () => inLibrary && focusedId !== null && void play(focusedId),
+      details: () => inLibrary && openPanel(selectedId === null ? focusedId : null),
       back: () => {
-        if (selectedId !== null) setSelectedId(null)
-        else if (inStats) setView('library')
+        if (selectedId !== null) openPanel(null)
+        else if (!inLibrary) setView('library')
         else if (search) setSearch('')
       },
-      prevTab: () => (inStats ? setView('library') : cyclePlatform(-1)),
-      nextTab: () => (inStats ? setView('library') : cyclePlatform(1))
+      prevTab: () => (!inLibrary ? setView('library') : cyclePlatform(-1)),
+      nextTab: () => (!inLibrary ? setView('library') : cyclePlatform(1))
     },
-    !showSettings
+    !modalOpen
   )
 
-  // Ctrl+F foca a busca
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        searchRef.current?.focus()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  const openCardMenu = useCallback(
+    (id: number, x: number, y: number) => {
+      const g = games.find((x) => x.id === id)
+      if (!g) return
+      setFocusedId(id)
+      setMenu({
+        x,
+        y,
+        label: `Ações de ${g.title}`,
+        items: [
+          { label: running.has(id) ? 'Jogando agora' : 'Jogar', hint: 'Enter', onSelect: () => void play(id) },
+          { label: 'Ver detalhes', hint: 'I', onSelect: () => openPanel(id) },
+          'sep',
+          { label: g.favorite ? 'Tirar dos favoritos' : 'Favoritar', onSelect: () => void patch(id, { favorite: !g.favorite }) },
+          { label: g.hidden ? 'Mostrar na biblioteca' : 'Ocultar', onSelect: () => hideGame(g) },
+          'sep',
+          { label: 'Abrir pasta', onSelect: () => void window.api.openFolder(id) }
+        ]
+      })
+    },
+    [games, running, play, openPanel, patch, hideGame]
+  )
+
+  const openSortMenu = (e: React.MouseEvent<HTMLButtonElement>): void => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({
+      x: r.left,
+      y: r.bottom + 6,
+      label: 'Ordenar por',
+      items: (Object.keys(SORT_LABELS) as SortKey[]).map((k) => ({ label: SORT_LABELS[k], checked: sort === k, onSelect: () => setSort(k) }))
+    })
+  }
+
+  const openCollection = (c: Collection): void => {
+    setView('library')
+    if (c.kind === 'hidden' && privacy.locked) return setDialog('unlock')
+    setCollection(c)
+  }
 
   const heading =
     collection.kind === 'all'
@@ -228,6 +345,12 @@ export function App(): React.JSX.Element {
             ? { backlog: 'Na fila', playing: 'Jogando', beaten: 'Zerados', completed: '100%', abandoned: 'Abandonados' }[collection.value]
             : collection.value
 
+  const gear = (
+    <button className="icon-btn" onClick={() => setSettingsTab('aparencia')} title="Configurações" aria-label="Configurações">
+      ⚙
+    </button>
+  )
+
   return (
     <div className={`shell${selected ? ' with-panel' : ''}`}>
       <Sidebar
@@ -235,6 +358,7 @@ export function App(): React.JSX.Element {
         view={view}
         platform={platform}
         collection={collection}
+        privacy={privacy}
         onView={(v) => {
           setView(v)
           if (v !== 'library') setSelectedId(null)
@@ -244,10 +368,7 @@ export function App(): React.JSX.Element {
           setPlatform(p)
           setCollection({ kind: 'all' })
         }}
-        onCollection={(c) => {
-          setView('library')
-          setCollection(c)
-        }}
+        onCollection={openCollection}
       />
 
       {view === 'discover' ? (
@@ -256,23 +377,19 @@ export function App(): React.JSX.Element {
             <div className="title-block">
               <h1>Descobrir</h1>
             </div>
-            <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
-              ⚙
-            </button>
+            {gear}
           </header>
           <div className="grid-scroll">
-            <DiscoverView onOpenSettings={() => setShowSettings(true)} />
+            <DiscoverView onOpenSettings={() => setSettingsTab('capas')} />
           </div>
         </main>
-      ) : inStats ? (
+      ) : view === 'stats' ? (
         <main className="main">
           <header className="toolbar">
             <div className="title-block">
               <h1>Estatísticas</h1>
             </div>
-            <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
-              ⚙
-            </button>
+            {gear}
           </header>
           <div className="grid-scroll">
             <StatsView
@@ -289,75 +406,90 @@ export function App(): React.JSX.Element {
           </div>
         </main>
       ) : (
-      <main className="main">
-        <header className="toolbar">
-          <div className="title-block">
-            <h1>{heading}</h1>
-            <span className="count">{visible.length} {visible.length === 1 ? 'jogo' : 'jogos'}</span>
-          </div>
-          <input
-            ref={searchRef}
-            className="search"
-            type="search"
-            placeholder="Buscar  (Ctrl+F)"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <label className="sort">
-            <span>Ordenar</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-                <option key={k} value={k}>
-                  {SORT_LABELS[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button className="secondary" disabled={scanning} onClick={() => void scan()} title="Procurar jogos novos em C:\Games">
-            {scanning ? 'Escaneando…' : 'Escanear'}
-          </button>
-          <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
-            ⚙
-          </button>
-        </header>
-
-        <div className="grid-scroll">
-          {visible.length > 0 ? (
-            <div className="grid" ref={gridRef}>
-              {visible.map((g) => (
-                <GameCard
-                  key={g.id}
-                  game={g}
-                  focused={g.id === focusedId}
-                  selected={g.id === selectedId}
-                  running={running.has(g.id) || launching === g.id}
-                  showPlatform={platform === 'all'}
-                  onSelect={(id) => {
-                    setFocusedId(id)
-                    setSelectedId(id)
-                  }}
-                  onPlay={(id) => void play(id)}
-                />
-              ))}
+        <main className="main">
+          <header className="toolbar">
+            <div className="title-block">
+              <h1>{heading}</h1>
+              <span className="count">
+                {visible.length} {visible.length === 1 ? 'jogo' : 'jogos'}
+              </span>
             </div>
-          ) : (
-            <div className="empty">
-              {platform === 'switch' && collection.kind === 'all' && !search
-                ? 'Nenhum jogo de Switch ainda. Coloque os arquivos .nsp ou .xci em C:\\Games\\Switch\\Jogos e clique em Escanear.'
-                : search
-                  ? `Nada encontrado para "${search}".`
-                  : 'Nenhum jogo aqui.'}
+            <SearchExpand value={search} onChange={setSearch} inputRef={searchRef} />
+            <button className="sort-btn" onClick={openSortMenu} aria-haspopup="menu" title="Ordenar">
+              <span className="sort-label">Ordenar:</span> {SORT_LABELS[sort]} {Icon.chevron}
+            </button>
+            <button className="secondary" disabled={scanning} onClick={() => void scan()} title="Procurar jogos novos em C:\Games">
+              {scanning ? 'Escaneando…' : 'Escanear'}
+            </button>
+            {gear}
+          </header>
+
+          {collection.kind === 'hidden' && (
+            <div className="hidden-bar">
+              {privacy.hasPassword ? (
+                <>
+                  <span>{Icon.unlock} Pasta protegida destrancada. Ela tranca sozinha ao fechar o app ou após 10 min fora dele.</span>
+                  <button
+                    className="secondary"
+                    onClick={() => void window.api.lockHidden().then(setPrivacy)}
+                  >
+                    {Icon.lock} Trancar agora
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>Estes jogos não aparecem na biblioteca, mas qualquer pessoa pode abrir esta pasta.</span>
+                  <button className="primary" onClick={() => setDialog('password')}>
+                    Proteger com senha
+                  </button>
+                </>
+              )}
             </div>
           )}
-        </div>
 
-        <footer className="hints">
-          <span><kbd>Enter</kbd>/<kbd>A</kbd> jogar</span>
-          <span><kbd>I</kbd>/<kbd>Y</kbd> detalhes</span>
-          <span><kbd>Esc</kbd>/<kbd>B</kbd> voltar</span>
-          <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>LB</kbd><kbd>RB</kbd> plataforma</span>
-        </footer>
-      </main>
+          <div className="grid-scroll">
+            {visible.length > 0 ? (
+              <div className="grid" ref={gridRef}>
+                {visible.map((g) => (
+                  <GameCard
+                    key={g.id}
+                    game={g}
+                    focused={g.id === focusedId}
+                    selected={g.id === selectedId}
+                    running={running.has(g.id)}
+                    launching={launching === g.id}
+                    showPlatform={platform === 'all'}
+                    bump={bump?.id === g.id ? bump : null}
+                    onSelect={(id, el) => {
+                      setFocusedId(id)
+                      openPanel(id, el)
+                    }}
+                    onPlay={(id) => void play(id)}
+                    onMenu={openCardMenu}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="empty">
+                {platform === 'switch' && collection.kind === 'all' && !search
+                  ? 'Nenhum jogo de Switch ainda. Coloque os arquivos .nsp ou .xci em C:\\Games\\Switch\\Jogos e clique em Escanear.'
+                  : search
+                    ? `Nada encontrado para "${search}".`
+                    : collection.kind === 'hidden'
+                      ? 'Nenhum jogo oculto. Para ocultar, clique com o botão direito num jogo ou use o ícone de olho no painel.'
+                      : 'Nenhum jogo aqui.'}
+              </div>
+            )}
+          </div>
+
+          <footer className="hints">
+            <span><kbd>Enter</kbd>/<kbd>A</kbd> jogar</span>
+            <span><kbd>I</kbd>/<kbd>Y</kbd> detalhes</span>
+            <span><kbd>Esc</kbd>/<kbd>B</kbd> voltar</span>
+            <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>LB</kbd><kbd>RB</kbd> plataforma</span>
+            <span>Botão direito: mais opções</span>
+          </footer>
+        </main>
       )}
 
       {selected && (
@@ -367,15 +499,63 @@ export function App(): React.JSX.Element {
           launching={launching === selected.id}
           allUserTags={userTags}
           onPlay={() => void play(selected.id)}
-          onClose={() => setSelectedId(null)}
+          onClose={() => openPanel(null)}
           onPatch={(p) => void patch(selected.id, p)}
+          onHide={() => hideGame(selected)}
           onGenre={(genre) => setCollection({ kind: 'genre', value: genre })}
           onReplace={replaceGame}
         />
       )}
 
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
-      {toast && <div className={`toast${toast.error ? ' error' : ''}`}>{toast.text}</div>}
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} label={menu.label} onClose={() => setMenu(null)} />}
+
+      {settingsTab && (
+        <SettingsModal
+          initialTab={settingsTab}
+          privacy={privacy}
+          onPrivacy={setPrivacy}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
+
+      {dialog === 'unlock' && (
+        <UnlockDialog
+          onClose={() => setDialog(null)}
+          onUnlocked={(s) => {
+            setPrivacy(s)
+            setDialog(null)
+            setView('library')
+            setCollection({ kind: 'hidden' })
+          }}
+        />
+      )}
+      {dialog === 'password' && (
+        <PasswordDialog
+          mode="create"
+          onClose={() => setDialog(null)}
+          onDone={(s) => {
+            setPrivacy(s)
+            setDialog(null)
+            flash({ text: 'Pasta de ocultos protegida. Ela tranca sozinha ao fechar o app.' })
+          }}
+        />
+      )}
+
+      {toast && (
+        <div className={`toast${toast.error ? ' error' : ''}`} role="status">
+          <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              onClick={() => {
+                toast.action!.run()
+                setToast(null)
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

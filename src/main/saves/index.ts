@@ -1,7 +1,7 @@
 /** Saves de um jogo: onde estão, backups, restauração e pastas adicionadas à mão. */
-import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BackupInfo, PlatformId, SavesInfo } from '../../shared/types'
+import { defaultBackupDir } from '../config'
 import { getPref } from '../db/stats'
 import { BackupError, createBackup, deleteBackup, listBackups, restoreBackup, type BackupResult } from './backup'
 import { locateSaves, type KnownFolders, type SaveGame } from './locate'
@@ -27,7 +27,7 @@ export class SavesService {
   ) {}
 
   backupRoot(): string {
-    return getPref(this.db, 'backup.dir') || join(this.folders.documents, 'Biblioteca de Jogos - Saves')
+    return getPref(this.db, 'backup.dir') || defaultBackupDir()
   }
 
   autoEnabled(): boolean {

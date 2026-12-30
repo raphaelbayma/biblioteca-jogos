@@ -7,7 +7,8 @@ import type { LibraryConfig } from '../shared/types'
  */
 export const DEFAULT_CONFIG: LibraryConfig = {
   root: 'C:\\Games',
-  ignoredDirs: [],
+  // Pastas de C:\Games que não são jogos.
+  ignoredDirs: ['Backups de Saves'],
   platforms: [
     {
       id: 'gba',
@@ -58,5 +59,11 @@ export function mediaDir(): string {
 
 /** Cache de índices e respostas de serviços externos. */
 export function cacheDir(): string {
-  return join(dataDir(), 'cache')
+  // 'cache' colidia com a pasta Cache do próprio Chromium (o Windows não diferencia maiúsculas).
+  return join(dataDir(), 'app-cache')
+}
+
+/** Pasta padrão dos backups de save: dentro de C:\Games, junto dos jogos. */
+export function defaultBackupDir(): string {
+  return join(DEFAULT_CONFIG.root, 'Backups de Saves')
 }

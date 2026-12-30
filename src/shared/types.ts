@@ -168,6 +168,11 @@ export interface StatsData {
   recent: SessionRecord[]
 }
 
+export interface PrivacyStatus {
+  hasPassword: boolean
+  locked: boolean
+}
+
 export interface Suggestion {
   igdbId: number
   title: string

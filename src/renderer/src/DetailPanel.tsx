@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PLATFORM_LABELS, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { Icon, PillTabs, SwapIcon, usePulse } from './motion'
 import { SavesSection } from './SavesSection'
 import { SessionHistory } from './SessionHistory'
 
@@ -13,6 +14,7 @@ interface Props {
   onPlay: () => void
   onClose: () => void
   onPatch: (patch: GamePatch) => void
+  onHide: () => void
   onGenre: (genre: string) => void
   /** Recebe o jogo atualizado depois de mudar sessões/horas. */
   onReplace: (g: GameRecord | null) => void
@@ -25,7 +27,7 @@ const SOURCE_LABEL: Record<string, string> = {
   igdb: 'IGDB'
 }
 
-export function DetailPanel({ game, running, launching, allUserTags, onPlay, onClose, onPatch, onGenre, onReplace }: Props): React.JSX.Element {
+export function DetailPanel({ game, running, launching, allUserTags, onPlay, onClose, onPatch, onHide, onGenre, onReplace }: Props): React.JSX.Element {
   const [tagInput, setTagInput] = useState('')
   const [titleInput, setTitleInput] = useState(game.title)
   const [termInput, setTermInput] = useState(game.metaTerm ?? '')
@@ -54,6 +56,8 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
   }
 
   const heroBg = game.heroUrl ?? game.coverUrl
+  const [playPulse, pulsePlay] = usePulse()
+  const [favPulse, pulseFav] = usePulse()
 
   return (
     <aside className="panel" aria-label={`Detalhes de ${game.title}`}>
@@ -78,16 +82,35 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
 
       <div className="panel-body">
         <div className="panel-actions">
-          <button className="play-big" disabled={running || launching} onClick={onPlay}>
-            {running ? 'Jogando agora' : launching ? 'Abrindo…' : '▶  Jogar'}
+          <button
+            className={`play-big ${playPulse}`}
+            disabled={running || launching}
+            onClick={() => {
+              pulsePlay()
+              onPlay()
+            }}
+          >
+            {running ? 'Jogando agora' : launching ? <><span className="spinner" aria-hidden="true" /> Abrindo…</> : '▶  Jogar'}
           </button>
           <button
-            className={`icon-btn${game.favorite ? ' on' : ''}`}
-            onClick={() => onPatch({ favorite: !game.favorite })}
+            className={`icon-btn fav-btn${game.favorite ? ' on' : ''} ${favPulse}`}
+            onClick={() => {
+              if (!game.favorite) pulseFav()
+              onPatch({ favorite: !game.favorite })
+            }}
             title={game.favorite ? 'Tirar dos favoritos' : 'Favoritar'}
+            aria-label={game.favorite ? 'Tirar dos favoritos' : 'Favoritar'}
             aria-pressed={game.favorite}
           >
-            ♥
+            <SwapIcon on={game.favorite} onIcon={Icon.heart} offIcon={Icon.heartOutline} />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={onHide}
+            title={game.hidden ? 'Mostrar na biblioteca' : 'Ocultar da biblioteca'}
+            aria-label={game.hidden ? 'Mostrar na biblioteca' : 'Ocultar da biblioteca'}
+          >
+            <SwapIcon on={game.hidden} onIcon={Icon.eyeOff} offIcon={Icon.eye} />
           </button>
         </div>
 
@@ -108,17 +131,17 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
 
         <section>
           <h4>Progresso</h4>
-          <div className="segmented">
-            {(Object.keys(STATUS_LABELS) as GameStatus[]).map((s) => (
-              <button
-                key={s}
-                className={game.status === s ? 'active' : ''}
-                onClick={() => onPatch({ status: game.status === s ? null : s })}
-              >
-                {STATUS_LABELS[s]}
-              </button>
-            ))}
-          </div>
+          <PillTabs<GameStatus>
+            label="Progresso"
+            className="status-pills"
+            value={game.status}
+            onChange={(s) => onPatch({ status: game.status === s ? null : s })}
+            items={(Object.keys(STATUS_LABELS) as GameStatus[]).map((s) => ({
+              id: s,
+              label: STATUS_LABELS[s],
+              title: game.status === s ? 'Clique de novo para limpar' : undefined
+            }))}
+          />
         </section>
 
         <section>
@@ -252,7 +275,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
 
           <div className="row wrap">
             <button onClick={() => void window.api.openFolder(game.id)}>Abrir pasta</button>
-            <button onClick={() => onPatch({ hidden: !game.hidden })}>
+            <button onClick={onHide}>
               {game.hidden ? 'Mostrar na biblioteca' : 'Ocultar da biblioteca'}
             </button>
           </div>

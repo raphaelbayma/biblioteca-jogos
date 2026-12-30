@@ -8,6 +8,8 @@ import type {
   ScanReport,
   SessionRecord,
   BackupInfo,
+  PlatformId,
+  PrivacyStatus,
   SavesInfo,
   StatsData,
   SuggestionsResult,
@@ -81,6 +83,16 @@ const api = {
 
   testDiscord: (clientId: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('discord:test', clientId),
   refreshDiscord: (): Promise<void> => ipcRenderer.invoke('discord:refresh'),
+
+  privacyStatus: (): Promise<PrivacyStatus> => ipcRenderer.invoke('privacy:status'),
+  unlockHidden: (password: string): Promise<Result<PrivacyStatus>> => ipcRenderer.invoke('privacy:unlock', password),
+  lockHidden: (): Promise<PrivacyStatus> => ipcRenderer.invoke('privacy:lock'),
+  setHiddenPassword: (current: string | null, next: string): Promise<Result<PrivacyStatus>> =>
+    ipcRenderer.invoke('privacy:setPassword', current, next),
+  removeHiddenPassword: (current: string): Promise<Result<PrivacyStatus>> =>
+    ipcRenderer.invoke('privacy:removePassword', current),
+  onPrivacyChanged: (cb: (s: PrivacyStatus) => void) => subscribe('privacy:changed', cb),
+  openPlatformFolder: (platform: PlatformId): Promise<void> => ipcRenderer.invoke('app:openPlatformFolder', platform),
 
   onGameStatus: (cb: (s: GameRunStatus) => void) => subscribe('game:status', cb),
   onGameUpdated: (cb: (gameId: number) => void) => subscribe('game:updated', cb),

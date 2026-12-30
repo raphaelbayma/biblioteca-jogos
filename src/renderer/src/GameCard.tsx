@@ -1,15 +1,42 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import type { GameRecord } from '../../shared/types'
 import { PLATFORM_SHORT, fmtLastPlayed, fmtPlaytime, hueFor } from './format'
+import { SwapIcon } from './motion'
+
+export type BumpDir = 'left' | 'right' | 'up' | 'down'
 
 interface Props {
   game: GameRecord
   focused: boolean
   selected: boolean
   running: boolean
+  launching: boolean
   showPlatform: boolean
-  onSelect: (id: number) => void
+  /** Muda a cada batida na borda da grade, para repetir a animação de elástico. */
+  bump: { dir: BumpDir; n: number } | null
+  onSelect: (id: number, el: HTMLElement) => void
   onPlay: (id: number) => void
+  onMenu: (id: number, x: number, y: number) => void
+}
+
+/**
+ * Imagem que se revela de baixo para cima ao terminar de carregar (máscara animada).
+ * Se já estava em cache no momento da montagem, aparece direto, sem animação.
+ */
+function RevealImg({ src, className }: { src: string; className: string }): React.JSX.Element {
+  const [state, setState] = useState<'wait' | 'reveal' | 'done'>('wait')
+  return (
+    <img
+      className={`${className} reveal-${state}`}
+      src={src}
+      alt=""
+      draggable={false}
+      ref={(el) => {
+        if (el && el.complete && el.naturalWidth && state === 'wait') setState('done')
+      }}
+      onLoad={() => setState((s) => (s === 'wait' ? 'reveal' : s))}
+    />
+  )
 }
 
 export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRecord; size?: 'grid' | 'panel' }) {
@@ -19,7 +46,7 @@ export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRe
     return (
       <div className={`cover ${size}`}>
         {boxArt && <img className="cover-blur" src={game.coverUrl} alt="" aria-hidden draggable={false} />}
-        <img className={boxArt ? 'cover-img contain' : 'cover-img'} src={game.coverUrl} alt="" draggable={false} />
+        <RevealImg key={game.coverUrl} className={boxArt ? 'cover-img contain' : 'cover-img'} src={game.coverUrl} />
       </div>
     )
   }
@@ -34,35 +61,55 @@ export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRe
   )
 })
 
-export const GameCard = memo(function GameCard({ game, focused, selected, running, showPlatform, onSelect, onPlay }: Props) {
+export const GameCard = memo(function GameCard({
+  game,
+  focused,
+  selected,
+  running,
+  launching,
+  showPlatform,
+  bump,
+  onSelect,
+  onPlay,
+  onMenu
+}: Props) {
   const meta = running
     ? 'Jogando agora'
-    : game.playtimeSeconds > 0
-      ? `${fmtPlaytime(game.playtimeSeconds)} · ${fmtLastPlayed(game.lastPlayedAt)}`
-      : fmtLastPlayed(game.lastPlayedAt)
+    : launching
+      ? 'Abrindo…'
+      : game.playtimeSeconds > 0
+        ? `${fmtPlaytime(game.playtimeSeconds)} · ${fmtLastPlayed(game.lastPlayedAt)}`
+        : fmtLastPlayed(game.lastPlayedAt)
 
   return (
     <div
-      className={`card${focused ? ' focused' : ''}${selected ? ' selected' : ''}${running ? ' running' : ''}`}
+      className={`card${focused ? ' focused' : ''}${selected ? ' selected' : ''}${running ? ' running' : ''}${launching ? ' launching' : ''}`}
       data-game-id={game.id}
-      onClick={() => onSelect(game.id)}
+      onClick={(e) => onSelect(game.id, e.currentTarget)}
       onDoubleClick={() => onPlay(game.id)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onMenu(game.id, e.clientX, e.clientY)
+      }}
     >
-      <div className="card-art">
+      <div
+        key={bump ? `b${bump.n}` : 'b'}
+        className={`card-art${bump ? ` bump-${bump.dir}` : ''}`}
+      >
         <Cover game={game} />
         {showPlatform && game.platform !== 'pc' && <span className="badge">{PLATFORM_SHORT[game.platform]}</span>}
         {game.favorite && <span className="fav" aria-label="Favorito">♥</span>}
         <button
           className="card-play"
           tabIndex={-1}
-          disabled={running}
+          disabled={running || launching}
           onClick={(e) => {
             e.stopPropagation()
             onPlay(game.id)
           }}
           aria-label={`Jogar ${game.title}`}
         >
-          {running ? '●' : '▶'}
+          {launching ? <span className="spinner" aria-hidden="true" /> : <SwapIcon on={running} onIcon="●" offIcon="▶" />}
         </button>
       </div>
       <div className="card-title" title={game.title}>

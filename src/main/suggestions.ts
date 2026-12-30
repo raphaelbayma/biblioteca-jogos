@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { PlatformId, Suggestion, SuggestionsResult } from '../shared/types'
 import { cacheDir } from './config'
-import { IGDB_PLATFORM_IDS, igdbGenreNamesFor, igdbQuery, type IgdbKeys } from './metadata/igdb'
+import { IGDB_PLATFORM_IDS, genrePt, igdbGenreNamesFor, igdbQuery, type IgdbKeys } from './metadata/igdb'
 import { similarity } from './metadata/match'
 
 const CACHE_TTL_MS = 24 * 3600 * 1000
@@ -96,7 +96,12 @@ export async function getSuggestions(
     try {
       const cached = JSON.parse(await readFile(cacheFile, 'utf8')) as SuggestionsResult & { sig: string }
       if (cached.sig === sig && Date.now() - new Date(cached.generatedAt!).getTime() < CACHE_TTL_MS) {
-        return { ...cached, items: cached.items.filter((s) => !dismissed.has(s.igdbId)) }
+        return {
+          ...cached,
+          items: cached.items
+            .filter((s) => !dismissed.has(s.igdbId))
+            .map((s) => ({ ...s, genres: [...new Set(s.genres.map(genrePt))] }))
+        }
       }
     } catch {
       /* sem cache */
@@ -203,7 +208,7 @@ export async function getSuggestions(
       year: g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear() : null,
       rating: rating ? Math.round(rating) : null,
       platforms,
-      genres: (g.genres ?? []).map((x) => x.name),
+      genres: [...new Set((g.genres ?? []).map((x) => genrePt(x.name)))],
       coverUrl: g.cover ? `https://images.igdb.com/igdb/image/upload/t_cover_big_2x/${g.cover.image_id}.jpg` : null,
       reason: best.kind === 'similar' ? `Parecido com ${best.label}` : `Porque você joga ${best.label}`,
       score

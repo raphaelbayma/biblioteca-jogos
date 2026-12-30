@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PLATFORM_LABELS, type PlatformId, type Suggestion, type SuggestionsResult } from '../../shared/types'
 import { PLATFORM_SHORT } from './format'
+import { Icon, PillTabs, tagForTransition, withViewTransition } from './motion'
 
 interface Props {
   onOpenSettings: () => void
@@ -8,11 +9,35 @@ interface Props {
 
 type Filter = PlatformId | 'all'
 
+/** Agrupa por motivo ("Parecido com X"); motivos com um jogo só vão para "Outras sugestões". */
+function group(items: Suggestion[]): { title: string; items: Suggestion[] }[] {
+  const map = new Map<string, Suggestion[]>()
+  for (const s of items) map.set(s.reason, [...(map.get(s.reason) ?? []), s])
+  const out: { title: string; items: Suggestion[] }[] = []
+  const rest: Suggestion[] = []
+  for (const [title, list] of map) {
+    if (list.length > 1) out.push({ title, items: list })
+    else rest.push(...list)
+  }
+  if (rest.length) out.push({ title: 'Outras sugestões', items: rest })
+  return out
+}
+
+function SuggestCover({ s }: { s: Suggestion }): React.JSX.Element {
+  return s.coverUrl ? (
+    <img src={s.coverUrl} alt="" loading="lazy" draggable={false} />
+  ) : (
+    <span className="suggest-noimg">{s.title}</span>
+  )
+}
+
 export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
   const [data, setData] = useState<SuggestionsResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>('all')
+  const [open, setOpen] = useState<Suggestion | null>(null)
   const [leaving, setLeaving] = useState<Set<number>>(new Set())
+  const gridRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async (force: boolean) => {
     setLoading(true)
@@ -24,26 +49,52 @@ export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
     void load(false)
   }, [load])
 
-  function dismiss(s: Suggestion): void {
-    // Some na hora (sem esperar o banco) e sai com uma animação curta.
-    setLeaving((prev) => new Set(prev).add(s.igdbId))
-    void window.api.dismissSuggestion(s.igdbId, s.title)
-    window.setTimeout(() => {
-      setData((d) => (d ? { ...d, items: d.items.filter((x) => x.igdbId !== s.igdbId) } : d))
-    }, 220)
+  const coverOf = (id: number): Element | null | undefined => gridRef.current?.querySelector(`[data-sid="${id}"] .s-cover`)
+
+  const show = (s: Suggestion | null): void => {
+    const target = s ?? open
+    if (!target) return
+    if (s) tagForTransition(coverOf(s.igdbId), 'suggest-cover')
+    withViewTransition(() => {
+      const el = coverOf(target.igdbId)
+      if (s && el instanceof HTMLElement) el.style.viewTransitionName = ''
+      setOpen(s)
+      if (!s) tagForTransition(el, 'suggest-cover')
+    })
   }
 
-  const items = (data?.items ?? []).filter((s) => filter === 'all' || s.platforms.includes(filter))
-  const platformsInResults = new Set((data?.items ?? []).flatMap((s) => s.platforms))
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        show(null)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open])
+
+  function dismiss(s: Suggestion): void {
+    // Some na hora (sem esperar o banco), com uma saída curta.
+    if (open) setOpen(null)
+    setLeaving((prev) => new Set(prev).add(s.igdbId))
+    void window.api.dismissSuggestion(s.igdbId, s.title)
+    window.setTimeout(() => setData((d) => (d ? { ...d, items: d.items.filter((x) => x.igdbId !== s.igdbId) } : d)), 220)
+  }
+
+  const items = useMemo(() => (data?.items ?? []).filter((s) => filter === 'all' || s.platforms.includes(filter)), [data, filter])
+  const sections = useMemo(() => group(items), [items])
+  const available = new Set((data?.items ?? []).flatMap((s) => s.platforms))
 
   if (data?.status === 'no_keys') {
     return (
       <div className="empty">
-        As sugestões usam o catálogo do IGDB. Configure o Client ID e o Client Secret da Twitch nas configurações para ver jogos
-        parecidos com os que você mais joga.
+        As sugestões usam o catálogo do IGDB. Configure o Client ID e o Client Secret da Twitch para ver jogos parecidos com os
+        que você mais joga.
         <p>
           <button className="primary" onClick={onOpenSettings}>
-            Abrir configurações
+            Configurar chaves
           </button>
         </p>
       </div>
@@ -51,100 +102,135 @@ export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
   }
 
   return (
-    <div className="discover">
+    <div className="discover" ref={gridRef}>
       <div className="discover-head">
-        <p className="muted">
-          {data?.topGenres.length
-            ? <>Com base no que você mais joga: <strong>{data.topGenres.join(', ')}</strong>.</>
-            : 'Com base nos jogos da sua biblioteca.'}{' '}
-          Só jogos para PC, GBA, DS e Switch que você ainda não tem.
-        </p>
-        <div className="row">
-          <div className="segmented">
-            {(['all', 'pc', 'gba', 'nds', 'switch'] as Filter[])
-              .filter((p) => p === 'all' || platformsInResults.has(p))
-              .map((p) => (
-                <button key={p} className={filter === p ? 'active' : ''} onClick={() => setFilter(p)}>
-                  {p === 'all' ? 'Todas' : PLATFORM_SHORT[p]}
-                </button>
-              ))}
-          </div>
-          <button className="secondary" disabled={loading} onClick={() => void load(true)}>
-            {loading && data ? 'Atualizando…' : 'Atualizar'}
-          </button>
-        </div>
+        <PillTabs<Filter>
+          label="Plataforma"
+          value={filter}
+          onChange={setFilter}
+          items={(['all', 'pc', 'gba', 'nds', 'switch'] as Filter[])
+            .filter((p) => p === 'all' || available.has(p))
+            .map((p) => ({ id: p, label: p === 'all' ? 'Todas' : PLATFORM_SHORT[p] }))}
+        />
+        {data?.topGenres.length ? <span className="muted small">Baseado em {data.topGenres.join(', ')}</span> : null}
+        <button
+          className={`icon-btn refresh${loading && data ? ' spinning' : ''}`}
+          disabled={loading}
+          onClick={() => void load(true)}
+          title="Buscar sugestões novas"
+          aria-label="Buscar sugestões novas"
+        >
+          {Icon.refresh}
+        </button>
       </div>
 
-      {data?.status === 'error' && (
-        <p className="err small">Não foi possível buscar sugestões agora: {data.error}</p>
-      )}
+      {data?.status === 'error' && <p className="err small">Não foi possível buscar sugestões agora: {data.error}</p>}
 
-      <div className="suggest-grid">
-        {loading && !data
-          ? Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="suggest-card skeleton" aria-hidden="true">
-                <div className="suggest-cover" />
-                <div className="suggest-body">
-                  <span className="sk-line" />
-                  <span className="sk-line short" />
-                </div>
+      {loading && !data ? (
+        <section className="s-section">
+          <h3 className="s-title sk-line short" aria-hidden="true" />
+          <div className="s-grid">
+            {Array.from({ length: 12 }, (_, i) => (
+              <div key={i} className="s-card skeleton" aria-hidden="true">
+                <div className="s-cover" />
+                <span className="sk-line" />
               </div>
-            ))
-          : items.map((s) => (
-              <article key={s.igdbId} className={`suggest-card${leaving.has(s.igdbId) ? ' leaving' : ''}`}>
-                <div className="suggest-cover">
-                  {s.coverUrl ? <img src={s.coverUrl} alt="" loading="lazy" /> : <span>{s.title}</span>}
-                </div>
-                <div className="suggest-body">
-                  <h3 title={s.title}>{s.title}</h3>
-                  <p className="suggest-meta">
-                    {[s.year, s.platforms.map((p) => PLATFORM_SHORT[p]).join(' · '), s.rating ? `nota ${s.rating}` : null]
-                      .filter(Boolean)
-                      .join('  ·  ')}
-                  </p>
-                  <p className="suggest-reason">{s.reason}</p>
-                  {s.summary && <p className="suggest-summary">{s.summary}</p>}
-                  <div className="suggest-actions">
-                    {s.platforms.includes('pc') && (
-                      <button
-                        className="secondary"
-                        onClick={() =>
-                          void window.api.openExternal(`https://store.steampowered.com/search/?term=${encodeURIComponent(s.title)}`)
-                        }
-                      >
-                        Ver na Steam
-                      </button>
-                    )}
-                    {s.url && (
-                      <button className="secondary" onClick={() => void window.api.openExternal(s.url!)}>
-                        IGDB
-                      </button>
-                    )}
-                    <button
-                      className="link dismiss"
-                      onClick={() => dismiss(s)}
-                      title={`Não sugerir mais ${s.title}`}
-                    >
-                      Não tenho interesse
-                    </button>
-                  </div>
-                </div>
-              </article>
             ))}
-      </div>
+          </div>
+        </section>
+      ) : (
+        sections.map((sec) => (
+          <section key={sec.title} className="s-section">
+            <h3 className="s-title">{sec.title}</h3>
+            <div className="s-grid">
+              {sec.items.map((s) => (
+                <div key={s.igdbId} data-sid={s.igdbId} className={`s-card${leaving.has(s.igdbId) ? ' leaving' : ''}`}>
+                  <button className="s-open" onClick={() => show(s)} title={s.title}>
+                    <div className="s-cover">
+                      <SuggestCover s={s} />
+                      <span className="s-plats">{s.platforms.map((p) => PLATFORM_SHORT[p]).join(' · ')}</span>
+                    </div>
+                    <span className="s-name">{s.title}</span>
+                    <span className="s-year">{s.year ?? ''}</span>
+                  </button>
+                  <button className="s-dismiss" onClick={() => dismiss(s)} title="Não tenho interesse" aria-label={`Não sugerir ${s.title}`}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))
+      )}
 
       {!loading && data?.status === 'ok' && items.length === 0 && (
         <div className="empty">
           {filter !== 'all'
             ? `Nenhuma sugestão de ${PLATFORM_LABELS[filter]} agora.`
-            : 'Nenhuma sugestão por enquanto. Jogue, dê notas ou favorite jogos para o app entender melhor o seu gosto.'}
+            : 'Nenhuma sugestão por enquanto. Jogue, dê notas ou favorite jogos para o app entender o seu gosto.'}
         </div>
       )}
-      {data?.generatedAt && (
-        <p className="muted small">
-          Atualizado {new Date(data.generatedAt).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}.
-          As sugestões mudam conforme você joga.
-        </p>
+
+      {open && (
+        <div className="sheet-backdrop" onMouseDown={(e) => e.target === e.currentTarget && show(null)}>
+          <article className="sheet" role="dialog" aria-label={open.title}>
+            <div className="sheet-cover" style={{ viewTransitionName: 'suggest-cover' }}>
+              <SuggestCover s={open} />
+            </div>
+            <div className="sheet-body">
+              <button className="panel-close" onClick={() => show(null)} aria-label="Fechar">
+                ✕
+              </button>
+              <span className="sheet-reason">{open.reason}</span>
+              <h2>{open.title}</h2>
+              <p className="muted small">
+                {[open.year, open.platforms.map((p) => PLATFORM_LABELS[p]).join(', '), open.rating ? `nota ${open.rating}/100 no IGDB` : null]
+                  .filter(Boolean)
+                  .join('  ·  ')}
+              </p>
+              {open.genres.length > 0 && (
+                <div className="chips">
+                  {open.genres.map((g) => (
+                    <span key={g} className="chip">
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {open.summary && <p className="sheet-summary">{open.summary}</p>}
+              <div className="sheet-actions">
+                {open.platforms.includes('pc') && (
+                  <button
+                    className="primary"
+                    onClick={() => void window.api.openExternal(`https://store.steampowered.com/search/?term=${encodeURIComponent(open.title)}`)}
+                  >
+                    Ver na Steam
+                  </button>
+                )}
+                {open.platforms
+                  .filter((p) => p !== 'pc')
+                  .map((p) => (
+                    <button
+                      key={p}
+                      className="secondary"
+                      onClick={() => void window.api.openPlatformFolder(p)}
+                      title={`Coloque a ROM nesta pasta e clique em Escanear na biblioteca`}
+                    >
+                      Abrir pasta de {PLATFORM_SHORT[p]}
+                    </button>
+                  ))}
+                {open.url && (
+                  <button className="secondary" onClick={() => void window.api.openExternal(open.url!)}>
+                    IGDB
+                  </button>
+                )}
+                <button className="link dismiss" onClick={() => dismiss(open)}>
+                  Não tenho interesse
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
       )}
     </div>
   )

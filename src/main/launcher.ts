@@ -80,13 +80,15 @@ function shellStart(file: string, cwd: string): Promise<void> {
 }
 
 interface ProcInfo {
+  pid: number
   name: string
   path: string | null
 }
 
+/** Lista todos os processos (PowerShell + WMI: ~0,4 s de CPU e ~75 MB por chamada; usar pouco). */
 export function listProcesses(): Promise<ProcInfo[]> {
   const cmd =
-    'Get-CimInstance Win32_Process -Property Name,ExecutablePath | ForEach-Object { "$($_.Name)|$($_.ExecutablePath)" }'
+    'Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath | ForEach-Object { "$($_.ProcessId)|$($_.Name)|$($_.ExecutablePath)" }'
   return new Promise((resolve) => {
     execFile(
       'powershell.exe',
@@ -99,10 +101,11 @@ export function listProcesses(): Promise<ProcInfo[]> {
             .split(/\r?\n/)
             .filter(Boolean)
             .map((line) => {
-              const i = line.indexOf('|')
-              const path = line.slice(i + 1).trim()
-              return { name: line.slice(0, i).toLowerCase(), path: path || null }
+              const [pid = '', name = '', ...rest] = line.split('|')
+              const path = rest.join('|').trim()
+              return { pid: Number(pid), name: name.toLowerCase(), path: path || null }
             })
+            .filter((p) => p.pid > 0)
         )
       }
     )
@@ -110,14 +113,24 @@ export function listProcesses(): Promise<ProcInfo[]> {
 }
 
 /**
- * O jogo está aberto se existe qualquer processo rodando de dentro da pasta dele.
+ * Processos do jogo: qualquer um rodando de dentro da pasta dele.
  * Isso cobre launchers que abrem o executável real e se fecham em seguida.
  * Processos elevados não informam o caminho; para esses, compara pelo nome do executável.
  */
-export async function isGameRunning(folder: string, exeNames: Set<string>): Promise<boolean> {
+export async function findGameProcesses(folder: string, exeNames: Set<string>): Promise<number[]> {
   const prefix = (folder.endsWith(sep) ? folder : folder + sep).toLowerCase()
   const procs = await listProcesses()
-  return procs.some((p) => (p.path ? p.path.toLowerCase().startsWith(prefix) : exeNames.has(p.name)))
+  return procs.filter((p) => (p.path ? p.path.toLowerCase().startsWith(prefix) : exeNames.has(p.name))).map((p) => p.pid)
+}
+
+/** Pergunta ao Windows se o processo existe, sem abrir nada (instantâneo). EPERM = existe, mas é elevado. */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
 }
 
 export class GameLauncher {
@@ -166,8 +179,14 @@ export class GameLauncher {
     let misses = 0
     const sessionId = startSession(this.db, game.id, new Date(startedAt))
 
+    // Depois de achar os processos do jogo, só confere se esses PIDs continuam vivos (instantâneo).
+    // A lista completa de processos (cara) só roda de novo se todos sumirem, por exemplo quando
+    // o launcher fecha e o jogo de verdade abre.
+    let pids: number[] = []
     const timer = setInterval(async () => {
-      const alive = await isGameRunning(game.source_path, exeNames)
+      pids = pids.filter(pidAlive)
+      if (!pids.length) pids = await findGameProcesses(game.source_path, exeNames)
+      const alive = pids.length > 0
       const now = Date.now()
       if (alive) {
         lastSeen = now

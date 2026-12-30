@@ -106,7 +106,8 @@ function createWindow(): void {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      spellcheck: false // o corretor baixa dicionários e mantém um serviço na memória; aqui não faz falta
     }
   })
   win.on('closed', () => (win = null))

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { subscribeGamepad } from './gamepad'
 
 /**
  * Navegação por teclado e controle (API Gamepad).
@@ -87,20 +88,23 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
 
   // Controle
   useEffect(() => {
-    let frame = 0
     const prev: boolean[] = []
     let heldDir: string | null = null
     let heldSince = 0
     let lastRepeat = 0
+    let lastTick = 0
 
-    const tick = (now: number): void => {
-      frame = requestAnimationFrame(tick)
-      if (!enabledRef.current || !document.hasFocus()) {
+    return subscribeGamepad((pad, now) => {
+      // Leituras interrompidas (janela perdeu o foco): esquece o que estava pressionado.
+      if (now - lastTick > 250) {
+        heldDir = null
+        prev.length = 0
+      }
+      lastTick = now
+      if (!enabledRef.current) {
         heldDir = null
         return
       }
-      const pad = navigator.getGamepads().find((p) => p && p.connected)
-      if (!pad) return
       const h = ref.current
       const pressed = (i: number): boolean => !!pad.buttons[i]?.pressed
 
@@ -142,8 +146,6 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
         lastRepeat = now
         fire(dir)
       }
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    })
   }, [])
 }

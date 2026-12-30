@@ -14,6 +14,10 @@ import { PLATFORM_TABS } from './Sidebar'
 import { useNavigation } from './useNavigation'
 import { fmtRating, Stars } from './StarRating'
 
+/** Cartões desenhados antes e depois da posição atual de cada fileira (a faixa pode ter milhares de jogos). */
+const BP_BEHIND = 3
+const BP_AHEAD = 16
+
 interface Props {
   games: GameRecord[]
   running: Set<number>
@@ -218,15 +222,24 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
       )}
 
       <div className="bp-rows" ref={rowsRef}>
-        {rows.map((r, ri) => (
+        {rows.map((r, ri) => {
+          // Só os cartões perto da tela entram no DOM (a faixa pode ter milhares de jogos).
+          const offset = Math.max(0, (ri === rowIdx ? col : (cols[ri] ?? 0)) - 2)
+          const start = Math.max(0, offset - BP_BEHIND)
+          const slice = r.games.slice(start, offset + BP_AHEAD)
+          return (
           <section key={r.title} className={`bp-row${ri === rowIdx ? ' current' : ''}`} data-row={ri}>
             <h2>{r.title}</h2>
             <div className="bp-track">
               <div
                 className="bp-strip"
-                style={{ transform: `translateX(calc(${-Math.max(0, (ri === rowIdx ? col : (cols[ri] ?? 0)) - 2)} * (var(--bp-card) + var(--bp-gap))))` }}
+                style={{
+                  transform: `translateX(calc(${-offset} * (var(--bp-card) + var(--bp-gap))))`,
+                  paddingLeft: `calc(${start} * (var(--bp-card) + var(--bp-gap)))`
+                }}
               >
-                {r.games.map((g, ci) => {
+                {slice.map((g, j) => {
+                  const ci = start + j
                   const focused = ri === rowIdx && ci === col
                   const b = focused && bump?.key === `${ri}:${ci}` ? bump : null
                   return (
@@ -250,7 +263,8 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
               </div>
             </div>
           </section>
-        ))}
+          )
+        })}
       </div>
 
       <footer className="bp-bottom">

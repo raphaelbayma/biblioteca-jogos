@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { cleanCriteria, overallRating, type GamePatch, type GameRecord, type PlatformId, type PrivacyStatus } from '../../shared/types'
 import { BigPicture } from './BigPicture'
 import { DetailPanel } from './DetailPanel'
@@ -10,6 +10,7 @@ import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
 import { StatsView } from './StatsView'
 import { fold } from './format'
+import { useGridWindow } from './useGridWindow'
 import { useNavigation } from './useNavigation'
 
 type SortKey = 'recent' | 'name' | 'playtime' | 'rating' | 'added'
@@ -117,13 +118,16 @@ export function App(): React.JSX.Element {
     void window.api.setFullscreen(false)
   }, [])
   const gridRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | null>(null)
 
   const present = useMemo(() => games.filter((g) => !g.missing), [games])
+  // O campo de busca responde na hora; o filtro da grade acompanha logo em seguida, sem travar a digitação.
+  const deferredSearch = useDeferredValue(search)
 
   const visible = useMemo(() => {
-    const q = fold(search.trim())
+    const q = fold(deferredSearch.trim())
     const list = present.filter(
       (g) =>
         (platform === 'all' || g.platform === platform) &&
@@ -131,7 +135,8 @@ export function App(): React.JSX.Element {
         (!q || fold(g.title).includes(q) || fold(g.rawName).includes(q))
     )
     return sortGames(list, sort)
-  }, [present, platform, collection, search, sort])
+  }, [present, platform, collection, deferredSearch, sort])
+  const win = useGridWindow(scrollRef, gridRef, visible.length)
 
   const selected = selectedId !== null ? (games.find((g) => g.id === selectedId) ?? null) : null
   const userTags = useMemo(() => [...new Set(games.flatMap((g) => g.tags))].sort(), [games])
@@ -267,11 +272,15 @@ export function App(): React.JSX.Element {
     if (focusedId === null || !visible.some((g) => g.id === focusedId)) setFocusedId(visible[0]!.id)
   }, [visible, focusedId])
 
-  // Rola até o jogo focado
+  // Rola até o jogo focado (pela posição calculada: o cartão pode ainda não estar desenhado)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
+  const { scrollToIndex } = win
   useEffect(() => {
     if (focusedId === null) return
-    gridRef.current?.querySelector(`[data-game-id="${focusedId}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [focusedId])
+    const i = visibleRef.current.findIndex((g) => g.id === focusedId)
+    if (i >= 0) scrollToIndex(i)
+  }, [focusedId, scrollToIndex])
 
   const columns = (): number => {
     const el = gridRef.current
@@ -346,6 +355,21 @@ export function App(): React.JSX.Element {
     },
     [games, running, play, openPanel, patch, hideGame]
   )
+
+  // Os cartões recebem funções que nunca mudam (e chamam sempre a versão mais recente): assim o memo
+  // do cartão funciona, e mover a seleção redesenha só os dois cartões envolvidos.
+  const cardActions = useRef({ select: (_id: number, _el: HTMLElement) => {}, play: (_id: number) => {}, menu: openCardMenu })
+  cardActions.current = {
+    select: (id, el) => {
+      setFocusedId(id)
+      openPanel(id, el)
+    },
+    play: (id) => void play(id),
+    menu: openCardMenu
+  }
+  const onCardSelect = useCallback((id: number, el: HTMLElement) => cardActions.current.select(id, el), [])
+  const onCardPlay = useCallback((id: number) => cardActions.current.play(id), [])
+  const onCardMenu = useCallback((id: number, x: number, y: number) => cardActions.current.menu(id, x, y), [])
 
   const openSortMenu = (e: React.MouseEvent<HTMLButtonElement>): void => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -477,10 +501,10 @@ export function App(): React.JSX.Element {
             </div>
           )}
 
-          <div className="grid-scroll">
+          <div className="grid-scroll" ref={scrollRef}>
             {visible.length > 0 ? (
-              <div className="grid" ref={gridRef}>
-                {visible.map((g) => (
+              <div className="grid" ref={gridRef} style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+                {visible.slice(win.first, win.last).map((g) => (
                   <GameCard
                     key={g.id}
                     game={g}
@@ -490,12 +514,9 @@ export function App(): React.JSX.Element {
                     launching={launching === g.id}
                     showPlatform={platform === 'all'}
                     bump={bump?.id === g.id ? bump : null}
-                    onSelect={(id, el) => {
-                      setFocusedId(id)
-                      openPanel(id, el)
-                    }}
-                    onPlay={(id) => void play(id)}
-                    onMenu={openCardMenu}
+                    onSelect={onCardSelect}
+                    onPlay={onCardPlay}
+                    onMenu={onCardMenu}
                   />
                 ))}
               </div>

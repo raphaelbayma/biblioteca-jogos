@@ -29,6 +29,8 @@ function RevealImg({ src, className }: { src: string; className: string }): Reac
     <img
       className={`${className} reveal-${state}`}
       src={src}
+      loading="lazy"
+      decoding="async"
       alt=""
       draggable={false}
       ref={(el) => {
@@ -45,7 +47,7 @@ export const Cover = memo(function Cover({ game, size = 'grid' }: { game: GameRe
     const boxArt = game.platform !== 'pc' && game.coverSource === 'libretro'
     return (
       <div className={`cover ${size}`}>
-        {boxArt && <img className="cover-blur" src={game.coverUrl} alt="" aria-hidden draggable={false} />}
+        {boxArt && <img className="cover-blur" src={game.coverUrl} alt="" aria-hidden draggable={false} loading="lazy" decoding="async" />}
         <RevealImg key={game.coverUrl} className={boxArt ? 'cover-img contain' : 'cover-img'} src={game.coverUrl} />
       </div>
     )

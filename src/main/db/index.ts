@@ -103,6 +103,25 @@ const MIGRATIONS: string[] = [
   ALTER TABLE games DROP COLUMN rating;
   ALTER TABLE games RENAME COLUMN rating_half TO rating;
   ALTER TABLE games ADD COLUMN rating_criteria TEXT NOT NULL DEFAULT '{}'; -- JSON {gameplay, fun, graphics, sound, story}
+  `,
+  // 5 — desempenho com muitas sessões: soma as sessões uma vez só (índice que cobre as colunas usadas)
+  //     em vez de cruzar cada jogo com a tabela inteira; índice por data para "sessões recentes".
+  `
+  CREATE INDEX sessions_totals ON sessions(game_id, manual, seconds, started_at, ended_at);
+  CREATE INDEX sessions_started ON sessions(started_at);
+  DROP VIEW game_stats;
+  CREATE VIEW game_stats AS
+    SELECT g.id AS game_id,
+           COALESCE(a.playtime_seconds, 0) AS playtime_seconds,
+           a.last_played_at
+      FROM games g
+      LEFT JOIN (
+        SELECT game_id,
+               SUM(seconds) AS playtime_seconds,
+               MAX(CASE WHEN manual = 0 THEN COALESCE(ended_at, started_at) END) AS last_played_at
+          FROM sessions
+         GROUP BY game_id
+      ) a ON a.game_id = g.id;
   `
 ]
 

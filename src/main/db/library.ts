@@ -104,10 +104,14 @@ function mediaUrl(file: string | null, version: string | null): string | null {
   return `media://local/${file}?v=${encodeURIComponent(version ?? '0')}`
 }
 
-function tagsByGame(db: DatabaseSync): Map<number, { genres: string[]; tags: string[] }> {
-  const rows = db
-    .prepare(`SELECT gt.game_id, t.name, t.kind FROM game_tags gt JOIN tags t ON t.id = gt.tag_id ORDER BY t.name COLLATE NOCASE`)
-    .all() as { game_id: number; name: string; kind: 'user' | 'genre' }[]
+function tagsByGame(db: DatabaseSync, onlyId?: number): Map<number, { genres: string[]; tags: string[] }> {
+  const rows = (
+    onlyId === undefined
+      ? db.prepare(`SELECT gt.game_id, t.name, t.kind FROM game_tags gt JOIN tags t ON t.id = gt.tag_id ORDER BY t.name COLLATE NOCASE`).all()
+      : db
+          .prepare(`SELECT gt.game_id, t.name, t.kind FROM game_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.game_id = ? ORDER BY t.name COLLATE NOCASE`)
+          .all(onlyId)
+  ) as { game_id: number; name: string; kind: 'user' | 'genre' }[]
   const map = new Map<number, { genres: string[]; tags: string[] }>()
   for (const r of rows) {
     let entry = map.get(r.game_id)
@@ -119,15 +123,26 @@ function tagsByGame(db: DatabaseSync): Map<number, { genres: string[]; tags: str
 
 /** Lista padrão: último jogado primeiro; os nunca jogados depois, em ordem alfabética. */
 export function listGames(db: DatabaseSync, onlyId?: number): GameRecord[] {
-  const rows = db
-    .prepare(`
+  // Um jogo só (a cada favorito, nota etc.): soma só as sessões dele, pelo índice, em vez da biblioteca toda.
+  const rows = (
+    onlyId === undefined
+      ? db
+          .prepare(`
       SELECT g.*, st.last_played_at, st.playtime_seconds
         FROM games g
         JOIN game_stats st ON st.game_id = g.id
-       WHERE (? IS NULL OR g.id = ?)
        ORDER BY st.last_played_at IS NULL, st.last_played_at DESC, g.title COLLATE NOCASE`)
-    .all(onlyId ?? null, onlyId ?? null) as unknown as GameRow[]
-  const tags = tagsByGame(db)
+          .all()
+      : db
+          .prepare(`
+      SELECT g.*,
+             (SELECT MAX(CASE WHEN manual = 0 THEN COALESCE(ended_at, started_at) END) FROM sessions WHERE game_id = g.id) AS last_played_at,
+             (SELECT COALESCE(SUM(seconds), 0) FROM sessions WHERE game_id = g.id) AS playtime_seconds
+        FROM games g
+       WHERE g.id = ?`)
+          .all(onlyId)
+  ) as unknown as GameRow[]
+  const tags = tagsByGame(db, onlyId)
 
   return rows.map((r) => ({
     id: r.id,

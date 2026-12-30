@@ -45,6 +45,11 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
         return
       }
       if (isTyping(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
+      // Enter num botão em foco aciona o botão, não "jogar" o jogo selecionado na grade.
+      if (e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button, a, summary')) return
+      // Navegar pela grade com as setas tira o foco do botão clicado antes (sidebar, barra de cima),
+      // para o Enter seguinte voltar a jogar o jogo selecionado.
+      if (e.key.startsWith('Arrow') && e.target instanceof HTMLElement && e.target.closest('button')) e.target.blur()
       const h = ref.current
       const map: Record<string, () => void> = {
         ArrowLeft: () => h.move(-1, 0),

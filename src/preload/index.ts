@@ -7,9 +7,14 @@ import type {
   KeysTestResult,
   ScanReport,
   SessionRecord,
+  BackupInfo,
+  SavesInfo,
   StatsData,
+  SuggestionsResult,
   SyncResult
 } from '../shared/types'
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface GameRunStatus {
   gameId: number
@@ -51,8 +56,35 @@ const api = {
   saveKeys: (input: KeysInput): Promise<KeysTestResult> => ipcRenderer.invoke('keys:save', input),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('app:openExternal', url),
 
+  savesInfo: (gameId: number): Promise<Result<SavesInfo>> => ipcRenderer.invoke('saves:info', gameId),
+  backupSaves: (gameId: number): Promise<Result<{ status: 'created' | 'unchanged' | 'nothing'; backup?: BackupInfo }>> =>
+    ipcRenderer.invoke('saves:backup', gameId),
+  restoreSaves: (gameId: number, backupId: string): Promise<Result<{ safety: BackupInfo | null }>> =>
+    ipcRenderer.invoke('saves:restore', gameId, backupId),
+  deleteBackup: (gameId: number, backupId: string): Promise<Result<void>> =>
+    ipcRenderer.invoke('saves:delete', gameId, backupId),
+  addSaveLocation: (gameId: number, kind: 'dir' | 'file'): Promise<Result<SavesInfo>> =>
+    ipcRenderer.invoke('saves:addDir', gameId, kind),
+  removeSaveLocation: (gameId: number, path: string): Promise<Result<SavesInfo>> =>
+    ipcRenderer.invoke('saves:removeDir', gameId, path),
+  showInFolder: (path: string): Promise<void> => ipcRenderer.invoke('saves:open', path),
+  openBackupRoot: (): Promise<void> => ipcRenderer.invoke('saves:openRoot'),
+  backupRoot: (): Promise<string> => ipcRenderer.invoke('saves:root'),
+  chooseBackupRoot: (): Promise<string> => ipcRenderer.invoke('saves:chooseRoot'),
+  backupAll: (): Promise<Result<{ created: number; unchanged: number; failed: string[] }>> =>
+    ipcRenderer.invoke('saves:backupAll'),
+
+  getSuggestions: (force = false): Promise<SuggestionsResult> => ipcRenderer.invoke('suggestions:get', force),
+  dismissSuggestion: (igdbId: number, title: string): Promise<void> =>
+    ipcRenderer.invoke('suggestions:dismiss', igdbId, title),
+  clearDismissed: (): Promise<number> => ipcRenderer.invoke('suggestions:clearDismissed'),
+
+  testDiscord: (clientId: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('discord:test', clientId),
+  refreshDiscord: (): Promise<void> => ipcRenderer.invoke('discord:refresh'),
+
   onGameStatus: (cb: (s: GameRunStatus) => void) => subscribe('game:status', cb),
-  onGameUpdated: (cb: (gameId: number) => void) => subscribe('game:updated', cb)
+  onGameUpdated: (cb: (gameId: number) => void) => subscribe('game:updated', cb),
+  onSavesChanged: (cb: (gameId: number) => void) => subscribe('saves:changed', cb)
 }
 
 export type Api = typeof api

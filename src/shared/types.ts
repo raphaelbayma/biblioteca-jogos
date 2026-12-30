@@ -168,6 +168,53 @@ export interface StatsData {
   recent: SessionRecord[]
 }
 
+export interface Suggestion {
+  igdbId: number
+  title: string
+  url: string | null
+  summary: string | null
+  year: number | null
+  /** Nota agregada do IGDB (0–100). */
+  rating: number | null
+  /** Plataformas que o usuário joga onde o jogo existe. */
+  platforms: PlatformId[]
+  genres: string[]
+  coverUrl: string | null
+  reason: string
+  score: number
+}
+
+export interface SuggestionsResult {
+  status: 'ok' | 'no_keys' | 'error'
+  error?: string
+  items: Suggestion[]
+  generatedAt: string | null
+  topGenres: string[]
+}
+
+export interface SaveLocation {
+  path: string
+  kind: 'file' | 'dir'
+  source: 'emulador' | 'catalogo' | 'manual'
+  sizeBytes: number
+  modifiedAt: string | null
+}
+
+export interface BackupInfo {
+  id: string
+  createdAt: string
+  reason: 'auto' | 'manual' | 'antes-de-restaurar'
+  totalBytes: number
+  fileCount: number
+  path: string
+}
+
+export interface SavesInfo {
+  locations: SaveLocation[]
+  backups: BackupInfo[]
+  backupDir: string
+}
+
 export type ThemePreset = 'noite' | 'grafite' | 'oceano' | 'ameixa' | 'floresta' | 'claro'
 
 export interface ThemePref {

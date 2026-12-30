@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GamePatch, GameRecord, PlatformId } from '../../shared/types'
 import { DetailPanel } from './DetailPanel'
+import { DiscoverView } from './DiscoverView'
 import { GameCard } from './GameCard'
 import { SettingsModal } from './SettingsModal'
 import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
@@ -179,7 +180,8 @@ export function App(): React.JSX.Element {
     setPlatform(ids[(i + dir + ids.length) % ids.length]!)
   }
 
-  const inStats = view === 'stats'
+  // Fora da biblioteca (Estatísticas, Descobrir) a grade não recebe navegação.
+  const inStats = view !== 'library'
 
   useNavigation(
     {
@@ -235,7 +237,7 @@ export function App(): React.JSX.Element {
         collection={collection}
         onView={(v) => {
           setView(v)
-          if (v === 'stats') setSelectedId(null)
+          if (v !== 'library') setSelectedId(null)
         }}
         onPlatform={(p) => {
           setView('library')
@@ -248,7 +250,21 @@ export function App(): React.JSX.Element {
         }}
       />
 
-      {inStats ? (
+      {view === 'discover' ? (
+        <main className="main">
+          <header className="toolbar">
+            <div className="title-block">
+              <h1>Descobrir</h1>
+            </div>
+            <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
+              ⚙
+            </button>
+          </header>
+          <div className="grid-scroll">
+            <DiscoverView onOpenSettings={() => setShowSettings(true)} />
+          </div>
+        </main>
+      ) : inStats ? (
         <main className="main">
           <header className="toolbar">
             <div className="title-block">

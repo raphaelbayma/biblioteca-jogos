@@ -85,6 +85,16 @@ const MIGRATIONS: string[] = [
   ALTER TABLE games ADD COLUMN description     TEXT;
   ALTER TABLE games ADD COLUMN release_date    TEXT;
   ALTER TABLE games ADD COLUMN developer       TEXT;
+  `,
+  // 3 — Fase 3: capa remota (Discord), pastas de save manuais, sugestões dispensadas
+  `
+  ALTER TABLE games ADD COLUMN cover_remote     TEXT;                       -- URL https da capa
+  ALTER TABLE games ADD COLUMN save_dirs_custom TEXT NOT NULL DEFAULT '[]'; -- pastas de save escolhidas pelo usuário
+  CREATE TABLE dismissed_suggestions (
+    igdb_id      INTEGER PRIMARY KEY,
+    title        TEXT NOT NULL,
+    dismissed_at TEXT NOT NULL
+  );
   `
 ]
 

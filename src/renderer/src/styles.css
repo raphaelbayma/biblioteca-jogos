@@ -123,7 +123,7 @@ kbd {
   padding: 6px 8px;
 }
 
-.secondary, .adjust button, .modal footer button {
+.secondary, .adjust button, .modal footer button, .modal .primary {
   border: 1px solid var(--surface-2);
   background: transparent;
   border-radius: var(--radius);
@@ -577,3 +577,147 @@ button.chip:hover { background: color-mix(in srgb, var(--surface-2) 82%, var(--t
   background: none;
   cursor: pointer;
 }
+
+/* ---------- Fase 3: controles ---------- */
+.row.end { justify-content: flex-end; margin-top: 12px; }
+.grow { flex: 1; min-width: 0; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; }
+.setting-row p { margin: 3px 0 0; }
+.setting-row .path { margin: 3px 0 0; }
+
+/* Interruptor com "squash": a bolinha achata ao pressionar e estica ao deslizar. */
+.toggle {
+  --w: 40px; --h: 22px; --pad: 3px;
+  position: relative;
+  flex: none;
+  width: var(--w);
+  height: var(--h);
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: var(--surface-2);
+  transition: background-color 180ms ease;
+}
+.toggle::before { content: ''; position: absolute; inset: -8px; } /* área de clique maior (Fitts) */
+.toggle.on { background: var(--accent); }
+.toggle-thumb {
+  position: absolute;
+  top: var(--pad);
+  left: var(--pad);
+  width: calc(var(--h) - 2 * var(--pad));
+  height: calc(var(--h) - 2 * var(--pad));
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), width 160ms ease;
+}
+.toggle.on .toggle-thumb { transform: translateX(calc(var(--w) - var(--h))); }
+.toggle:active .toggle-thumb { width: calc(var(--h) - 2 * var(--pad) + 6px); }
+.toggle.on:active .toggle-thumb { transform: translateX(calc(var(--w) - var(--h) - 6px)); }
+.toggle:disabled { opacity: 0.5; cursor: default; }
+
+/* Segurar para confirmar */
+.hold-btn {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--surface-2);
+  background: var(--bg);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  font-size: 12px;
+  user-select: none;
+  touch-action: none;
+}
+.hold-btn:hover:not(:disabled) { border-color: var(--warn); }
+.hold-btn:disabled { opacity: 0.45; cursor: default; }
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--warn) 45%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 160ms ease-out;
+}
+.hold-btn.holding .hold-fill { transform: scaleX(1); transition: transform var(--hold-ms) linear; }
+.hold-btn.done { animation: pulse-ok 600ms ease-out; border-color: var(--live); }
+.hold-label { position: relative; }
+@keyframes pulse-ok {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 60%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+/* ---------- Saves ---------- */
+.saves { display: flex; flex-direction: column; gap: 10px; }
+.saves h4 { margin-bottom: 0; }
+.save-locs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.save-locs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }
+.save-locs .save-path, .save-locs li > span { grid-column: 1; }
+.save-locs .session-act { grid-row: 1 / span 2; grid-column: 2; align-self: center; opacity: 1; }
+.save-path {
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--text);
+}
+.save-path:hover { color: var(--accent); text-decoration: underline; }
+.saves-sub { margin: 4px 0 0; line-height: 1.45; }
+.backups .session { gap: 8px; }
+.backups .session-act { opacity: 1; }
+
+/* ---------- Descobrir ---------- */
+.discover { display: flex; flex-direction: column; gap: 18px; max-width: 1400px; }
+.discover-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.discover-head p { margin: 0; }
+.suggest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.suggest-card {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  background: var(--surface);
+  border-radius: 8px;
+  overflow: hidden;
+  min-height: 170px;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+.suggest-card.leaving { opacity: 0; transform: scale(0.96); }
+.suggest-cover { background: var(--surface-2); display: grid; place-items: center; }
+.suggest-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.suggest-cover span { padding: 8px; font-size: 12px; color: var(--muted); text-align: center; }
+.suggest-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.suggest-body h3 { margin: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest-meta { margin: 0; font-size: 12px; color: var(--muted); }
+.suggest-reason { margin: 0; font-size: 12px; color: var(--accent); font-weight: 600; }
+.suggest-summary {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.suggest-actions { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.suggest-actions .secondary { padding: 4px 10px; font-size: 12px; }
+.suggest-actions .dismiss { margin-left: auto; color: var(--muted); }
+.suggest-actions .dismiss:hover { color: var(--text); }
+
+/* Cartões de espera enquanto o IGDB responde (limiar de Doherty) */
+.skeleton .suggest-cover, .sk-line {
+  background: linear-gradient(90deg, var(--surface-2) 0%, color-mix(in srgb, var(--surface-2) 70%, var(--text)) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.sk-line { display: block; height: 12px; border-radius: 4px; width: 80%; }
+.sk-line.short { width: 45%; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+.views button { font-size: 12.5px; padding-left: 4px; padding-right: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-thumb, .suggest-card, .hold-fill { transition-duration: 1ms !important; }
+  .skeleton .suggest-cover, .sk-line, .hold-btn.done { animation: none; }
+}
+.setting-row button, .row.end button { white-space: nowrap; flex: none; }

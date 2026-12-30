@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeysStatus, KeysTestResult } from '../../shared/types'
+import { BackupSettings, DiscordSettings, SuggestionSettings } from './MoreSettings'
 import { ThemePicker } from './ThemePicker'
 
 interface Props {
@@ -110,13 +111,19 @@ export function SettingsModal({ onClose }: Props): React.JSX.Element {
         </fieldset>
 
         {result && result.queued > 0 && <p className="small ok">Buscando de novo {result.queued} jogo(s)…</p>}
+        <div className="row end">
+          <button className="primary" disabled={saving || (!sgdb && !igdbId && !igdbSecret)} onClick={() => void save()}>
+            {saving ? 'Testando…' : 'Salvar e testar chaves'}
+          </button>
+        </div>
+
+        <BackupSettings />
+        <DiscordSettings />
+        <SuggestionSettings />
 
         <footer>
           <button className="secondary" onClick={onClose}>
             Fechar
-          </button>
-          <button className="primary" disabled={saving || (!sgdb && !igdbId && !igdbSecret)} onClick={() => void save()}>
-            {saving ? 'Testando…' : 'Salvar e testar'}
           </button>
         </footer>
       </div>

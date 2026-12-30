@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PLATFORM_LABELS, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { SavesSection } from './SavesSection'
 import { SessionHistory } from './SessionHistory'
 
 interface Props {
@@ -180,6 +181,8 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
         </section>
 
         <SessionHistory game={game} onChanged={onReplace} />
+
+        <SavesSection game={game} running={running} />
 
         {(game.description || game.developer) && (
           <section>

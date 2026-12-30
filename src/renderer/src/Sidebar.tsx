@@ -21,7 +21,7 @@ export function sameCollection(a: Collection, b: Collection): boolean {
   return a.kind === b.kind && ('value' in a ? a.value : null) === ('value' in b ? b.value : null)
 }
 
-export type View = 'library' | 'stats'
+export type View = 'library' | 'stats' | 'discover'
 
 interface Props {
   games: GameRecord[] // presentes no disco (sem filtro)
@@ -67,8 +67,11 @@ export function Sidebar({ games, view, platform, collection, onView, onPlatform,
         <button className={inLibrary ? 'active' : ''} onClick={() => onView('library')}>
           Biblioteca
         </button>
-        <button className={!inLibrary ? 'active' : ''} onClick={() => onView('stats')}>
+        <button className={view === 'stats' ? 'active' : ''} onClick={() => onView('stats')}>
           Estatísticas
+        </button>
+        <button className={view === 'discover' ? 'active' : ''} onClick={() => onView('discover')}>
+          Descobrir
         </button>
       </nav>
 

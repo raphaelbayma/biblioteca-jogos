@@ -1,7 +1,10 @@
 import { resolve, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, net, protocol, screen, shell } from 'electron'
-import type { GamePatch, KeysInput, KeysTestResult } from '../shared/types'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } from 'electron'
+import { PLATFORM_LABELS, type GamePatch, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
+import { DiscordPresence } from './discord'
+import { SavesService } from './saves'
+import { clearDismissed, dismissSuggestion, getSuggestions } from './suggestions'
 import { DEFAULT_CONFIG, dataDir, mediaDir } from './config'
 import { openDatabase } from './db'
 import { listAllTags, listGames, setMetaTerm, syncScan, updateGame } from './db/library'
@@ -34,6 +37,31 @@ let launcher: GameLauncher
 let metadata: MetadataService
 let keys: MetadataKeys = { steamGridDb: null, igdb: null }
 let win: BrowserWindow | null = null
+let saves: SavesService
+const discord = new DiscordPresence()
+
+/** Application ID do Discord: o do usuário, se ele configurou um. */
+function discordClientId(): string | null {
+  if (getPref(db, 'discord.enabled') !== '1') return null
+  const id = getPref(db, 'discord.clientId')?.trim()
+  return id && /^\d{15,25}$/.test(id) ? id : null
+}
+
+function showPresence(gameId: number): void {
+  const clientId = discordClientId()
+  if (!clientId) return
+  const g = db.prepare('SELECT title, platform, cover_remote FROM games WHERE id = ?').get(gameId) as
+    | { title: string; platform: PlatformId; cover_remote: string | null }
+    | undefined
+  if (!g) return
+  void discord.set(clientId, {
+    details: g.title,
+    state: PLATFORM_LABELS[g.platform],
+    startedAt: Date.now(),
+    largeImage: g.cover_remote,
+    largeText: g.title
+  })
+}
 
 const ICON = join(__dirname, '../../build/icon.png')
 
@@ -100,14 +128,112 @@ app.whenReady().then(() => {
     onStart: (gameId) => {
       send('game:status', { gameId, running: true })
       win?.minimize()
+      showPresence(gameId)
     },
     onStop: (gameId, seconds) => {
       send('game:status', { gameId, running: false, seconds })
-      if (win && launcher.runningIds().length === 0) {
+      const still = launcher.runningIds()
+      if (still.length) showPresence(still[0]!)
+      else discord.clear()
+      if (win && still.length === 0) {
         win.restore()
         win.focus()
       }
+      // Backup automático do save logo depois de jogar (pula se nada mudou).
+      if (saves.autoEnabled()) {
+        saves.backup(gameId, 'auto').then(
+          (r) => r.status === 'created' && send('saves:changed', gameId),
+          (err) => console.warn('backup automático falhou:', (err as Error).message)
+        )
+      }
     }
+  })
+
+  saves = new SavesService(db, {
+    home: app.getPath('home'),
+    appData: app.getPath('appData'),
+    localAppData: process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local'),
+    documents: app.getPath('documents')
+  })
+
+  // Saves
+  const wrap = async <T>(job: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
+    try {
+      return { ok: true, value: await job() }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  }
+  ipcMain.handle('saves:info', (_e, gameId: number) => wrap(() => saves.info(gameId)))
+  ipcMain.handle('saves:backup', (_e, gameId: number) => wrap(() => saves.backup(gameId, 'manual')))
+  ipcMain.handle('saves:restore', (_e, gameId: number, backupId: string) =>
+    wrap(async () => {
+      if (launcher.runningIds().includes(gameId)) throw new Error('Feche o jogo antes de restaurar o save.')
+      return saves.restore(gameId, backupId)
+    })
+  )
+  ipcMain.handle('saves:delete', (_e, gameId: number, backupId: string) => wrap(() => saves.remove(gameId, backupId)))
+  ipcMain.handle('saves:addDir', async (_e, gameId: number, kind: 'dir' | 'file') => {
+    const opts: Electron.OpenDialogOptions = {
+      title: kind === 'dir' ? 'Pasta onde o jogo guarda o save' : 'Arquivo de save',
+      properties: kind === 'dir' ? ['openDirectory'] : ['openFile']
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (r.canceled || !r.filePaths[0]) return wrap(() => saves.info(gameId))
+    saves.setCustomDirs(gameId, [...saves.customDirs(gameId), r.filePaths[0]])
+    return wrap(() => saves.info(gameId))
+  })
+  ipcMain.handle('saves:removeDir', (_e, gameId: number, path: string) => {
+    saves.setCustomDirs(gameId, saves.customDirs(gameId).filter((p) => p !== path))
+    return wrap(() => saves.info(gameId))
+  })
+  ipcMain.handle('saves:open', (_e, path: string) => shell.showItemInFolder(path))
+  ipcMain.handle('saves:openRoot', async () => {
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(saves.backupRoot(), { recursive: true })
+    void shell.openPath(saves.backupRoot())
+  })
+  ipcMain.handle('saves:root', () => saves.backupRoot())
+  ipcMain.handle('saves:chooseRoot', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: 'Pasta para guardar os backups de save',
+      defaultPath: saves.backupRoot(),
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (!r.canceled && r.filePaths[0]) setPref(db, 'backup.dir', r.filePaths[0])
+    return saves.backupRoot()
+  })
+  ipcMain.handle('saves:backupAll', () => wrap(() => saves.backupAll()))
+
+  // Sugestões
+  ipcMain.handle('suggestions:get', (_e, force: boolean) =>
+    getSuggestions(db, keys.igdb, force).catch((err: Error) => ({
+      status: 'error' as const,
+      error: err.message,
+      items: [],
+      generatedAt: null,
+      topGenres: []
+    }))
+  )
+  ipcMain.handle('suggestions:dismiss', (_e, igdbId: number, title: string) => dismissSuggestion(db, igdbId, title))
+  ipcMain.handle('suggestions:clearDismissed', () => clearDismissed(db))
+
+  // Discord
+  ipcMain.handle('discord:test', async (_e, clientId: string) => {
+    if (!/^\d{15,25}$/.test(clientId.trim())) return { ok: false, error: 'O Application ID é um número de 17 a 20 dígitos.' }
+    const ok = await discord.set(clientId.trim(), {
+      details: 'Biblioteca de Jogos',
+      state: 'Teste de status',
+      startedAt: Date.now()
+    })
+    if (ok) setTimeout(() => (launcher.runningIds().length ? undefined : discord.clear()), 15_000)
+    return ok ? { ok: true } : { ok: false, error: discord.lastError ?? 'Não foi possível falar com o Discord.' }
+  })
+  ipcMain.handle('discord:refresh', () => {
+    const running = launcher.runningIds()
+    if (!discordClientId()) discord.disconnect()
+    else if (running.length) showPresence(running[0]!)
   })
 
   // Biblioteca
@@ -204,6 +330,7 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   launcher?.shutdown()
+  discord.disconnect()
   db?.close()
   app.quit()
 })

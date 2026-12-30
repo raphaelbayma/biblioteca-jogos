@@ -73,13 +73,26 @@ export interface IgdbResult {
   coverUrl: string | null
 }
 
-async function query(keys: IgdbKeys, body: string): Promise<IgdbGame[]> {
+/** Consulta qualquer endpoint do IGDB (games, genres, themes…) com a linguagem Apicalypse. */
+export async function igdbQuery<T>(keys: IgdbKeys, endpoint: string, body: string): Promise<T[]> {
   const t = await getToken(keys)
-  return getJson<IgdbGame[]>('https://api.igdb.com/v4/games', {
+  return getJson<T[]>(`https://api.igdb.com/v4/${endpoint}`, {
     method: 'POST',
     headers: { 'Client-ID': keys.clientId, Authorization: `Bearer ${t}`, 'Content-Type': 'text/plain' },
     body
   })
+}
+
+const query = (keys: IgdbKeys, body: string): Promise<IgdbGame[]> => igdbQuery<IgdbGame>(keys, 'games', body)
+
+export const IGDB_PLATFORM_IDS = PLATFORM_IDS
+
+/** Nome em português (como guardado nas tags) -> nomes de gênero do IGDB. */
+export function igdbGenreNamesFor(ptName: string): string[] {
+  return Object.entries(GENRE_PT)
+    .filter(([, pt]) => pt === ptName)
+    .map(([en]) => en)
+    .concat(Object.values(GENRE_PT).includes(ptName) ? [] : [ptName])
 }
 
 export async function igdbSearch(keys: IgdbKeys, title: string, platform: PlatformId): Promise<IgdbResult | null> {

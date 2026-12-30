@@ -77,6 +77,7 @@ export class MetadataService {
          WHERE g.missing = 0 AND (
                g.meta_status IN ('pending', 'error')
             OR (g.meta_status = 'not_found' AND ?)
+            OR (g.cover_file IS NOT NULL AND g.cover_remote IS NULL)   -- capas de antes da Fase 3
             OR (g.hero_file IS NULL AND ?)
             OR (NOT EXISTS (SELECT 1 FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                              WHERE gt.game_id = g.id AND t.kind = 'genre') AND ?))`)
@@ -122,6 +123,7 @@ export class MetadataService {
           UPDATE games SET
             cover_file      = COALESCE(?, cover_file),
             cover_source    = COALESCE(?, cover_source),
+            cover_remote    = COALESCE(?, cover_remote),
             hero_file       = COALESCE(?, hero_file),
             description     = COALESCE(?, description),
             developer       = COALESCE(?, developer),
@@ -133,7 +135,7 @@ export class MetadataService {
             meta_fetched_at = ?
           WHERE id = ?`)
         .run(
-          coverFile, coverFile ? found.coverSource : null, heroFile,
+          coverFile, coverFile ? found.coverSource : null, coverFile ? found.coverUrl : null, heroFile,
           found.description, found.developer, found.releaseDate,
           found.steamAppid, found.igdbId,
           coverFile,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PLATFORM_LABELS, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { SessionHistory } from './SessionHistory'
 
 interface Props {
   game: GameRecord
@@ -12,6 +13,8 @@ interface Props {
   onClose: () => void
   onPatch: (patch: GamePatch) => void
   onGenre: (genre: string) => void
+  /** Recebe o jogo atualizado depois de mudar sessões/horas. */
+  onReplace: (g: GameRecord | null) => void
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -21,7 +24,7 @@ const SOURCE_LABEL: Record<string, string> = {
   igdb: 'IGDB'
 }
 
-export function DetailPanel({ game, running, launching, allUserTags, onPlay, onClose, onPatch, onGenre }: Props): React.JSX.Element {
+export function DetailPanel({ game, running, launching, allUserTags, onPlay, onClose, onPatch, onGenre, onReplace }: Props): React.JSX.Element {
   const [tagInput, setTagInput] = useState('')
   const [titleInput, setTitleInput] = useState(game.title)
   const [termInput, setTermInput] = useState(game.metaTerm ?? '')
@@ -175,6 +178,8 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
             </datalist>
           </div>
         </section>
+
+        <SessionHistory game={game} onChanged={onReplace} />
 
         {(game.description || game.developer) && (
           <section>

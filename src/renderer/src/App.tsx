@@ -3,7 +3,8 @@ import type { GamePatch, GameRecord, PlatformId } from '../../shared/types'
 import { DetailPanel } from './DetailPanel'
 import { GameCard } from './GameCard'
 import { SettingsModal } from './SettingsModal'
-import { PLATFORM_TABS, Sidebar, type Collection } from './Sidebar'
+import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
+import { StatsView } from './StatsView'
 import { fold } from './format'
 import { useNavigation } from './useNavigation'
 
@@ -69,6 +70,8 @@ export function App(): React.JSX.Element {
   const [scanning, setScanning] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null)
+  const [view, setView] = useState<View>('library')
+  const [statsVersion, setStatsVersion] = useState(0)
   const gridRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -143,6 +146,7 @@ export function App(): React.JSX.Element {
         return next
       })
       void window.api.getGame(s.gameId).then(replaceGame)
+      setStatsVersion((v) => v + 1)
     })
     const offUpdated = window.api.onGameUpdated((id) => void window.api.getGame(id).then(replaceGame))
     return () => {
@@ -175,20 +179,26 @@ export function App(): React.JSX.Element {
     setPlatform(ids[(i + dir + ids.length) % ids.length]!)
   }
 
+  const inStats = view === 'stats'
+
   useNavigation(
     {
       move: (dx, dy) => {
-        if (!visible.length) return
+        if (inStats || !visible.length) return
         const i = Math.max(0, visible.findIndex((g) => g.id === focusedId))
         const next = Math.min(visible.length - 1, Math.max(0, i + dx + dy * columns()))
         setFocusedId(visible[next]!.id)
         if (selectedId !== null) setSelectedId(visible[next]!.id)
       },
-      confirm: () => focusedId !== null && void play(focusedId),
-      details: () => setSelectedId((cur) => (cur === null ? focusedId : null)),
-      back: () => (selectedId !== null ? setSelectedId(null) : search && setSearch('')),
-      prevTab: () => cyclePlatform(-1),
-      nextTab: () => cyclePlatform(1)
+      confirm: () => !inStats && focusedId !== null && void play(focusedId),
+      details: () => !inStats && setSelectedId((cur) => (cur === null ? focusedId : null)),
+      back: () => {
+        if (selectedId !== null) setSelectedId(null)
+        else if (inStats) setView('library')
+        else if (search) setSearch('')
+      },
+      prevTab: () => (inStats ? setView('library') : cyclePlatform(-1)),
+      nextTab: () => (inStats ? setView('library') : cyclePlatform(1))
     },
     !showSettings
   )
@@ -220,15 +230,49 @@ export function App(): React.JSX.Element {
     <div className={`shell${selected ? ' with-panel' : ''}`}>
       <Sidebar
         games={present}
+        view={view}
         platform={platform}
         collection={collection}
+        onView={(v) => {
+          setView(v)
+          if (v === 'stats') setSelectedId(null)
+        }}
         onPlatform={(p) => {
+          setView('library')
           setPlatform(p)
           setCollection({ kind: 'all' })
         }}
-        onCollection={setCollection}
+        onCollection={(c) => {
+          setView('library')
+          setCollection(c)
+        }}
       />
 
+      {inStats ? (
+        <main className="main">
+          <header className="toolbar">
+            <div className="title-block">
+              <h1>Estatísticas</h1>
+            </div>
+            <button className="icon-btn" onClick={() => setShowSettings(true)} title="Configurações" aria-label="Configurações">
+              ⚙
+            </button>
+          </header>
+          <div className="grid-scroll">
+            <StatsView
+              version={statsVersion}
+              onOpenGame={(id) => {
+                setView('library')
+                setPlatform('all')
+                setCollection({ kind: 'all' })
+                setSearch('')
+                setFocusedId(id)
+                setSelectedId(id)
+              }}
+            />
+          </div>
+        </main>
+      ) : (
       <main className="main">
         <header className="toolbar">
           <div className="title-block">
@@ -298,6 +342,7 @@ export function App(): React.JSX.Element {
           <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>LB</kbd><kbd>RB</kbd> plataforma</span>
         </footer>
       </main>
+      )}
 
       {selected && (
         <DetailPanel
@@ -309,6 +354,7 @@ export function App(): React.JSX.Element {
           onClose={() => setSelectedId(null)}
           onPatch={(p) => void patch(selected.id, p)}
           onGenre={(genre) => setCollection({ kind: 'genre', value: genre })}
+          onReplace={replaceGame}
         />
       )}
 

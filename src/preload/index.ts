@@ -1,5 +1,15 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { GamePatch, GameRecord, KeysInput, KeysStatus, KeysTestResult, ScanReport, SyncResult } from '../shared/types'
+import type {
+  GamePatch,
+  GameRecord,
+  KeysInput,
+  KeysStatus,
+  KeysTestResult,
+  ScanReport,
+  SessionRecord,
+  StatsData,
+  SyncResult
+} from '../shared/types'
 
 export interface GameRunStatus {
   gameId: number
@@ -26,6 +36,16 @@ const api = {
   refetchMetadata: (gameId: number, term: string | null): Promise<void> =>
     ipcRenderer.invoke('game:refetch', gameId, term),
   openFolder: (gameId: number): Promise<void> => ipcRenderer.invoke('game:openFolder', gameId),
+
+  getStats: (): Promise<StatsData> => ipcRenderer.invoke('stats:get'),
+  listSessions: (gameId: number): Promise<SessionRecord[]> => ipcRenderer.invoke('sessions:list', gameId),
+  setManualSeconds: (gameId: number, seconds: number): Promise<GameRecord | null> =>
+    ipcRenderer.invoke('sessions:setManual', gameId, seconds),
+  deleteSession: (sessionId: number, gameId: number): Promise<GameRecord | null> =>
+    ipcRenderer.invoke('sessions:delete', sessionId, gameId),
+
+  getPref: (key: string): Promise<string | null> => ipcRenderer.invoke('prefs:get', key),
+  setPref: (key: string, value: string): Promise<void> => ipcRenderer.invoke('prefs:set', key, value),
 
   keysStatus: (): Promise<KeysStatus> => ipcRenderer.invoke('keys:status'),
   saveKeys: (input: KeysInput): Promise<KeysTestResult> => ipcRenderer.invoke('keys:save', input),

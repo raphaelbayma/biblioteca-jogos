@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG, dataDir, mediaDir } from './config'
 import { openDatabase } from './db'
 import { listAllTags, listGames, setMetaTerm, syncScan, updateGame } from './db/library'
 import { closeDanglingSessions } from './db/sessions'
+import { deleteSession, getPref, getStats, listSessions, setManualSeconds, setPref } from './db/stats'
 import { keysStatus, loadKeys, saveKeys } from './keys'
 import { GameLauncher } from './launcher'
 import { MetadataService, type MetadataKeys } from './metadata'
@@ -144,6 +145,22 @@ app.whenReady().then(() => {
     if (g.platform === 'pc') void shell.openPath(g.sourcePath)
     else shell.showItemInFolder(g.sourcePath)
   })
+
+  // Sessões e estatísticas
+  ipcMain.handle('stats:get', () => getStats(db))
+  ipcMain.handle('sessions:list', (_e, gameId: number) => listSessions(db, gameId))
+  ipcMain.handle('sessions:setManual', (_e, gameId: number, seconds: number) => {
+    setManualSeconds(db, gameId, Math.max(0, Math.min(seconds, 100_000 * 3600)))
+    return listGames(db, gameId)[0] ?? null
+  })
+  ipcMain.handle('sessions:delete', (_e, sessionId: number, gameId: number) => {
+    deleteSession(db, sessionId)
+    return listGames(db, gameId)[0] ?? null
+  })
+
+  // Preferências (não secretas)
+  ipcMain.handle('prefs:get', (_e, key: string) => getPref(db, key))
+  ipcMain.handle('prefs:set', (_e, key: string, value: string) => setPref(db, key, value))
 
   // Chaves das APIs
   ipcMain.handle('keys:status', () => keysStatus(keys))

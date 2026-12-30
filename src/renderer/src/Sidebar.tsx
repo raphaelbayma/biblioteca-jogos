@@ -21,15 +21,20 @@ export function sameCollection(a: Collection, b: Collection): boolean {
   return a.kind === b.kind && ('value' in a ? a.value : null) === ('value' in b ? b.value : null)
 }
 
+export type View = 'library' | 'stats'
+
 interface Props {
   games: GameRecord[] // presentes no disco (sem filtro)
+  view: View
   platform: PlatformId | 'all'
   collection: Collection
+  onView: (v: View) => void
   onPlatform: (p: PlatformId | 'all') => void
   onCollection: (c: Collection) => void
 }
 
-export function Sidebar({ games, platform, collection, onPlatform, onCollection }: Props): React.JSX.Element {
+export function Sidebar({ games, view, platform, collection, onView, onPlatform, onCollection }: Props): React.JSX.Element {
+  const inLibrary = view === 'library'
   const visible = games.filter((g) => !g.hidden)
   const inPlatform = visible.filter((g) => platform === 'all' || g.platform === platform)
 
@@ -46,7 +51,7 @@ export function Sidebar({ games, platform, collection, onPlatform, onCollection 
 
   const item = (c: Collection, label: string, count: number): React.JSX.Element => (
     <li key={`${c.kind}:${'value' in c ? c.value : ''}`}>
-      <button className={sameCollection(c, collection) ? 'active' : ''} onClick={() => onCollection(c)}>
+      <button className={inLibrary && sameCollection(c, collection) ? 'active' : ''} onClick={() => onCollection(c)}>
         <span>{label}</span>
         <em>{count}</em>
       </button>
@@ -58,13 +63,20 @@ export function Sidebar({ games, platform, collection, onPlatform, onCollection 
 
   return (
     <aside className="sidebar">
-      <div className="brand">Biblioteca</div>
+      <nav className="views" aria-label="Seções">
+        <button className={inLibrary ? 'active' : ''} onClick={() => onView('library')}>
+          Biblioteca
+        </button>
+        <button className={!inLibrary ? 'active' : ''} onClick={() => onView('stats')}>
+          Estatísticas
+        </button>
+      </nav>
 
       <h3>Plataformas</h3>
       <ul>
         {PLATFORM_TABS.map((p) => (
           <li key={p.id}>
-            <button className={platform === p.id ? 'active' : ''} onClick={() => onPlatform(p.id)}>
+            <button className={inLibrary && platform === p.id ? 'active' : ''} onClick={() => onPlatform(p.id)}>
               <span>{p.label}</span>
               <em>{p.id === 'all' ? visible.length : visible.filter((g) => g.platform === p.id).length}</em>
             </button>

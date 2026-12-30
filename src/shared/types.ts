@@ -144,6 +144,38 @@ export interface GamePatch {
   tags?: string[]
 }
 
+export interface SessionRecord {
+  id: number
+  gameId: number
+  title: string
+  platform: PlatformId
+  startedAt: string
+  endedAt: string | null
+  seconds: number
+  /** Horas lançadas à mão (jogadas antes do app). */
+  manual: boolean
+}
+
+export interface StatsData {
+  totalSeconds: number
+  last30Seconds: number
+  sessionCount: number
+  gamesPlayed: number
+  /** Últimas 12 semanas (segunda a domingo), da mais antiga para a atual. */
+  weeks: { start: string; seconds: number; sessions: number }[]
+  byPlatform: { platform: PlatformId; seconds: number }[]
+  topGames: { gameId: number; title: string; platform: PlatformId; seconds: number; coverUrl: string | null }[]
+  recent: SessionRecord[]
+}
+
+export type ThemePreset = 'noite' | 'grafite' | 'oceano' | 'ameixa' | 'floresta' | 'claro'
+
+export interface ThemePref {
+  preset: ThemePreset
+  /** Cor de destaque personalizada (#rrggbb); null = a do tema. */
+  accent: string | null
+}
+
 export interface KeysStatus {
   steamGridDb: boolean
   igdb: boolean

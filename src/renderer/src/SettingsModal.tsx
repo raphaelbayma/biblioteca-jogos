@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeysStatus, KeysTestResult } from '../../shared/types'
+import { ThemePicker } from './ThemePicker'
 
 interface Props {
   onClose: () => void
@@ -63,6 +64,9 @@ export function SettingsModal({ onClose }: Props): React.JSX.Element {
           </button>
         </header>
 
+        <ThemePicker />
+
+        <h3 className="modal-section">Capas e informações</h3>
         <p className="muted">
           As capas de PC (Steam) e de GBA/DS (libretro) já funcionam sem chave. As chaves abaixo completam o que falta:
           jogos fora da Steam, jogos de Switch e gêneros das ROMs. Ficam guardadas criptografadas neste computador.

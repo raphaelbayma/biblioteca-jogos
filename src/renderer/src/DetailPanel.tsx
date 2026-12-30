@@ -91,7 +91,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
               onPlay()
             }}
           >
-            {running ? 'Jogando agora' : launching ? <><span className="spinner" aria-hidden="true" /> Abrindo…</> : '▶  Jogar'}
+            {running ? 'Jogando agora' : launching ? <><span className="spinner" aria-hidden="true" /> Abrindo…</> : <>{Icon.play} Jogar</>}
           </button>
           <button
             className={`icon-btn fav-btn${game.favorite ? ' on' : ''} ${favPulse}`}

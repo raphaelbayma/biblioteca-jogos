@@ -88,8 +88,10 @@ export function applyTheme(pref: ThemePref): void {
     '--muted': p.muted,
     '--accent': accent,
     '--on-accent': onColor(accent),
-    '--play': p.dark ? '#5ba32b' : '#3f8a1c',
-    '--play-hover': p.dark ? '#6cbc36' : '#4a9e22',
+    // O botão Jogar segue a cor de destaque do tema; o verde fica só para "jogando agora" (--live).
+    '--play': accent,
+    '--play-hover': `color-mix(in srgb, ${accent} 84%, ${p.dark ? '#ffffff' : '#000000'})`,
+    '--on-play': onColor(accent),
     '--live': p.dark ? '#8fcf6a' : '#3a7a18',
     '--danger': p.dark ? '#e57373' : '#c0392b',
     '--shadow': p.dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(30, 45, 60, 0.18)',

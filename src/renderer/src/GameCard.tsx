@@ -1,7 +1,7 @@
 import { memo, useState } from 'react'
 import type { GameRecord } from '../../shared/types'
 import { PLATFORM_SHORT, fmtLastPlayed, fmtPlaytime, hueFor } from './format'
-import { SwapIcon } from './motion'
+import { Icon, SwapIcon } from './motion'
 
 export type BumpDir = 'left' | 'right' | 'up' | 'down'
 
@@ -111,7 +111,7 @@ export const GameCard = memo(function GameCard({
           }}
           aria-label={`Jogar ${game.title}`}
         >
-          {launching ? <span className="spinner" aria-hidden="true" /> : <SwapIcon on={running} onIcon="●" offIcon="▶" />}
+          {launching ? <span className="spinner" aria-hidden="true" /> : <SwapIcon on={running} onIcon={Icon.live} offIcon={Icon.play} />}
         </button>
       </div>
       <div className="card-title" title={game.title}>

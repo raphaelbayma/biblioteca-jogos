@@ -11,6 +11,7 @@ import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
 import { StatsView } from './StatsView'
 import { fold } from './format'
 import { useGridWindow } from './useGridWindow'
+import { useFlip } from './useFlip'
 import { useNavigation } from './useNavigation'
 
 type SortKey = 'recent' | 'name' | 'playtime' | 'rating' | 'added'
@@ -84,6 +85,9 @@ interface Toast {
   action?: { label: string; run: () => void }
 }
 
+const cardId = (el: HTMLElement): string => el.dataset.gameId ?? ''
+const childIndex = (el: HTMLElement): string => String([...(el.parentElement?.children ?? [])].indexOf(el))
+
 export function App(): React.JSX.Element {
   const [games, setGames] = useState<GameRecord[]>([])
   const [platform, setPlatform] = useState<PlatformId | 'all'>('all')
@@ -119,6 +123,7 @@ export function App(): React.JSX.Element {
   }, [])
   const gridRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | null>(null)
 
@@ -139,6 +144,12 @@ export function App(): React.JSX.Element {
   const win = useGridWindow(scrollRef, gridRef, visible.length)
 
   const selected = selectedId !== null ? (games.find((g) => g.id === selectedId) ?? null) : null
+
+  // Reordenação fluida: cartões deslizam quando a ordem muda ou quando o painel abre/fecha (a grade muda de colunas).
+  const panelOpen = selectedId !== null
+  const orderKey = useMemo(() => visible.map((g) => g.id).join(','), [visible])
+  useFlip(gridRef, '.card', cardId, `${orderKey}|${panelOpen}`)
+  useFlip(toolbarRef, ':scope > :not(.title-block)', childIndex, String(panelOpen))
   const userTags = useMemo(() => [...new Set(games.flatMap((g) => g.tags))].sort(), [games])
 
   const flash = useCallback((t: Toast) => {
@@ -461,7 +472,7 @@ export function App(): React.JSX.Element {
         </main>
       ) : (
         <main className="main">
-          <header className="toolbar">
+          <header className="toolbar" ref={toolbarRef}>
             <div className="title-block">
               <h1>{heading}</h1>
               <span className="count">

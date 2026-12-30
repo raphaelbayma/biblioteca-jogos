@@ -7,8 +7,9 @@
   --text: #e3e8ee;
   --muted: #8794a3;
   --accent: #4fa3e0;
-  --play: #5ba32b;
-  --play-hover: #6cbc36;
+  --play: var(--accent);
+  --play-hover: color-mix(in srgb, var(--accent) 84%, #fff);
+  --on-play: var(--on-accent);
   --warn: #e0a84f;
   --danger: #e57373;
   /* valores padrão; theme.ts sobrescreve conforme o tema escolhido */
@@ -97,6 +98,7 @@ kbd {
   .count { display: none; }
 }
 .toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -150,6 +152,7 @@ kbd {
 /* ---------- Grade ---------- */
 .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 24px 28px 40px; }
 .grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 26px 20px;
@@ -159,7 +162,7 @@ kbd {
 .card:hover .card-art { transform: translateY(-3px); }
 .card.focused .card-art { box-shadow: 0 0 0 3px var(--accent), 0 10px 28px var(--shadow); }
 .card.selected .card-art { box-shadow: 0 0 0 3px var(--text), 0 10px 28px var(--shadow); }
-.card.running .card-art { box-shadow: 0 0 0 3px var(--play), 0 10px 28px var(--shadow); }
+.card.running .card-art { box-shadow: 0 0 0 3px var(--live), 0 10px 28px var(--shadow); }
 
 .cover {
   position: relative;
@@ -219,17 +222,23 @@ kbd {
   height: 42px;
   border-radius: 50%;
   border: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
   background: var(--play);
-  color: #fff;
-  font-size: 15px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  color: var(--on-play);
+  box-shadow: 0 6px 16px -2px color-mix(in srgb, var(--play) 55%, transparent), 0 2px 6px rgba(0, 0, 0, 0.35);
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 0.12s, transform 0.12s;
+  transition: opacity 0.12s, transform 0.12s, background 0.15s, box-shadow 0.15s;
 }
+.card-play .play-icon { width: 18px; height: 18px; }
 .card:hover .card-play, .card.focused .card-play { opacity: 1; transform: none; }
-.card-play:hover:not(:disabled) { background: var(--play-hover); }
-.card.running .card-play { opacity: 1; transform: none; background: color-mix(in srgb, var(--play) 35%, #000); color: #d4f0c2; cursor: default; }
+.card-play:hover:not(:disabled) {
+  background: var(--play-hover);
+  box-shadow: 0 8px 22px -2px color-mix(in srgb, var(--play) 70%, transparent), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.card.running .card-play { opacity: 1; transform: none; background: color-mix(in srgb, var(--live) 30%, #000); color: var(--live); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); cursor: default; }
 .card-title {
   margin-top: 10px;
   font-weight: 600;
@@ -294,15 +303,22 @@ kbd {
   flex: 1;
   height: 44px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
   background: var(--play);
-  color: #fff;
+  color: var(--on-play);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--play) 60%, transparent), 0 2px 5px rgba(0, 0, 0, 0.25);
+  transition: background 0.15s, box-shadow 0.15s;
 }
-.play-big:hover:not(:disabled) { background: var(--play-hover); }
-.play-big:disabled { background: color-mix(in srgb, var(--play) 30%, var(--surface)); color: color-mix(in srgb, var(--play) 55%, var(--text)); cursor: default; }
+.play-big .play-icon { width: 17px; height: 17px; }
+.play-big:hover:not(:disabled) { background: var(--play-hover); box-shadow: 0 10px 26px -6px color-mix(in srgb, var(--play) 75%, transparent), 0 2px 5px rgba(0, 0, 0, 0.25); }
+.play-big:disabled { background: color-mix(in srgb, var(--play) 30%, var(--surface)); color: color-mix(in srgb, var(--play) 55%, var(--text)); box-shadow: none; cursor: default; }
 .panel-actions .icon-btn { width: 44px; height: 44px; }
 
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0; }
@@ -878,12 +894,12 @@ button.chip:hover { background: color-mix(in srgb, var(--surface-2) 82%, var(--t
 .modal { animation: modal-in 240ms var(--ease-out); }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes modal-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } }
-@keyframes panel-in { from { opacity: 0; transform: translateX(24px); } }
-@keyframes panel-out { to { opacity: 0; transform: translateX(24px); } }
+@keyframes panel-in { from { opacity: 0; transform: translateX(72px); } 35% { opacity: 1; } }
+@keyframes panel-out { to { opacity: 0; transform: translateX(72px); } }
 
 /* ---------- Capa do cartão vira capa do painel (View Transitions) ---------- */
 .panel-cover .cover { view-transition-name: game-cover; }
-::view-transition-group(game-cover), ::view-transition-group(suggest-cover) { animation-duration: 340ms; animation-timing-function: var(--ease-out); }
+::view-transition-group(game-cover), ::view-transition-group(suggest-cover) { animation-duration: 380ms; animation-timing-function: var(--ease-out); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; }
 /*
  * Abrir/fechar o painel: o painel é uma camada própria que desliza, e o resto da tela troca de uma vez.
@@ -893,8 +909,8 @@ button.chip:hover { background: color-mix(in srgb, var(--surface-2) 82%, var(--t
 .panel { view-transition-name: game-panel; }
 html.vt-panel::view-transition-old(root) { display: none; }
 html.vt-panel::view-transition-new(root) { animation: none; }
-::view-transition-new(game-panel) { animation: panel-in 260ms var(--ease-out); }
-::view-transition-old(game-panel) { animation: panel-out 180ms ease-in forwards; }
+::view-transition-new(game-panel) { animation: panel-in 380ms var(--ease-out); }
+::view-transition-old(game-panel) { animation: panel-out 260ms cubic-bezier(0.4, 0, 1, 1) forwards; }
 
 /* ---------- Lei de Fitts: alvos maiores onde se clica muito ---------- */
 .panel-close { width: 36px; height: 36px; }
@@ -1197,7 +1213,7 @@ html.vt-panel::view-transition-new(root) { animation: none; }
   font-weight: 700;
   padding: 12px 30px 12px 14px;
 }
-.bp-play { border: 0; background: var(--play); color: #fff; box-shadow: 0 10px 30px color-mix(in srgb, var(--play) 40%, transparent); }
+.bp-play { border: 0; background: var(--play); color: var(--on-play); box-shadow: 0 10px 30px color-mix(in srgb, var(--play) 40%, transparent); }
 .bp-play:hover:not(:disabled) { background: var(--play-hover); }
 .bp-play:disabled { opacity: 0.6; }
 .bp-play.pulse { animation: pulse-play 600ms var(--ease-out); }

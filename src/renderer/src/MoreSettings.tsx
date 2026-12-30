@@ -164,3 +164,29 @@ export function SuggestionSettings(): React.JSX.Element {
     </>
   )
 }
+
+export function BigPictureSettings(): React.JSX.Element {
+  const [startup, setStartup] = useState(false)
+  useEffect(() => {
+    void window.api.getPref('bigpicture.startup').then((v) => setStartup(v === '1'))
+  }, [])
+  return (
+    <>
+      <h3 className="modal-section">Tela cheia</h3>
+      <div className="setting-row">
+        <div>
+          <strong>Abrir em tela cheia</strong>
+          <p className="small muted">O app já começa no modo para controle. Para entrar a qualquer momento: F11 ou Start no controle.</p>
+        </div>
+        <Toggle
+          label="Abrir em tela cheia"
+          checked={startup}
+          onChange={(v) => {
+            setStartup(v)
+            void window.api.setPref('bigpicture.startup', v ? '1' : '0')
+          }}
+        />
+      </div>
+    </>
+  )
+}

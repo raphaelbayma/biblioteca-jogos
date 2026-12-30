@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { ExeCandidate, GamePatch, GameRecord, ScanReport, SyncResult } from '../../shared/types'
+import { cleanCriteria, overallRating, type ExeCandidate, type GamePatch, type GameRecord, type RatingCriteria, type ScanReport, type SyncResult } from '../../shared/types'
 
 /**
  * Grava o resultado do scan no banco.
@@ -80,6 +80,7 @@ interface GameRow {
   favorite: number
   hidden: number
   rating: number | null
+  rating_criteria: string
   status: GameRecord['status']
   notes: string | null
   added_at: string
@@ -147,6 +148,7 @@ export function listGames(db: DatabaseSync, onlyId?: number): GameRecord[] {
     favorite: r.favorite === 1,
     hidden: r.hidden === 1,
     rating: r.rating,
+    ratings: cleanCriteria(JSON.parse(r.rating_criteria || '{}') as RatingCriteria),
     status: r.status,
     notes: r.notes,
     addedAt: r.added_at,
@@ -197,7 +199,13 @@ export function updateGame(db: DatabaseSync, gameId: number, patch: GamePatch): 
 
   if (patch.favorite !== undefined) set('favorite = ?', patch.favorite ? 1 : 0)
   if (patch.hidden !== undefined) set('hidden = ?', patch.hidden ? 1 : 0)
-  if (patch.rating !== undefined) set('rating = ?', patch.rating)
+  if (patch.ratings !== undefined) {
+    const criteria = cleanCriteria(patch.ratings)
+    set('rating_criteria = ?', JSON.stringify(criteria))
+    set('rating = ?', overallRating(criteria))
+  } else if (patch.rating !== undefined) {
+    set('rating = ?', patch.rating === null ? null : Math.min(5, Math.max(0.5, Math.round(patch.rating * 2) / 2)))
+  }
   if (patch.status !== undefined) set('status = ?', patch.status)
   if (patch.notes !== undefined) set('notes = ?', patch.notes?.trim() || null)
   if (patch.title !== undefined) {

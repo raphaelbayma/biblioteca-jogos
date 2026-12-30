@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeysStatus, KeysTestResult, PrivacyStatus } from '../../shared/types'
-import { BackupSettings, DiscordSettings, SuggestionSettings } from './MoreSettings'
+import { BackupSettings, BigPictureSettings, DiscordSettings, SuggestionSettings } from './MoreSettings'
 import { Icon, PillTabs } from './motion'
 import { PasswordDialog } from './PrivacyDialogs'
 import { ThemePicker } from './ThemePicker'
@@ -199,7 +199,12 @@ export function SettingsModal({ initialTab, privacy, onPrivacy, onClose }: Props
         />
 
         <div className="settings-body" key={tab}>
-          {tab === 'aparencia' && <ThemePicker />}
+          {tab === 'aparencia' && (
+            <>
+              <ThemePicker />
+              <BigPictureSettings />
+            </>
+          )}
           {tab === 'capas' && <KeysSettings />}
           {tab === 'saves' && <BackupSettings />}
           {tab === 'privacidade' && <PrivacySettings privacy={privacy} onPrivacy={onPrivacy} />}

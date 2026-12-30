@@ -100,6 +100,9 @@ function createWindow(): void {
     }
   })
   win.on('closed', () => (win = null))
+  win.on('enter-full-screen', () => send('window:fullscreen', true))
+  // Minimizar para jogar não conta como sair da tela cheia.
+  win.on('leave-full-screen', () => win && !win.isMinimized() && send('window:fullscreen', false))
   // Pasta de ocultos tranca sozinha depois de 10 min com a janela em segundo plano.
   win.on('blur', () => {
     if (lockTimer || !privacy.hasPassword() || privacy.isLocked()) return
@@ -211,6 +214,14 @@ app.whenReady().then(() => {
       return privacy.status()
     })
   )
+
+  // Modo tela cheia (estilo Big Picture)
+  ipcMain.handle('window:setFullscreen', (_e, on: boolean) => {
+    if (!win) return false
+    win.setFullScreen(on)
+    return on
+  })
+  ipcMain.handle('window:isFullscreen', () => win?.isFullScreen() ?? false)
 
   // Abre a pasta onde as ROMs de uma plataforma devem ficar (usado no Descobrir).
   ipcMain.handle('app:openPlatformFolder', async (_e, platform: PlatformId) => {

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { PLATFORM_LABELS, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
 import { Icon, PillTabs, SwapIcon, usePulse } from './motion'
 import { SavesSection } from './SavesSection'
 import { SessionHistory } from './SessionHistory'
+import { fmtRating, StarRating, Stars } from './StarRating'
 
 interface Props {
   game: GameRecord
@@ -144,23 +145,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
           />
         </section>
 
-        <section>
-          <h4>Minha nota</h4>
-          <div className="stars" role="radiogroup" aria-label="Nota">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button
-                key={n}
-                role="radio"
-                aria-checked={game.rating === n}
-                className={game.rating !== null && n <= game.rating ? 'on' : ''}
-                onClick={() => onPatch({ rating: game.rating === n ? null : n })}
-                title={game.rating === n ? 'Limpar nota' : `${n} de 5`}
-              >
-                ★
-              </button>
-            ))}
-          </div>
-        </section>
+        <RatingSection game={game} onPatch={onPatch} />
 
         {game.genres.length > 0 && (
           <section>
@@ -283,5 +268,51 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
         </details>
       </div>
     </aside>
+  )
+}
+
+/** Nota por critério. A nota geral é a média dos critérios avaliados. */
+function RatingSection({ game, onPatch }: { game: GameRecord; onPatch: (p: GamePatch) => void }): React.JSX.Element {
+  const rated = RATING_CRITERIA.filter((k) => game.ratings[k] !== undefined).length
+  const legacy = rated === 0 && game.rating !== null
+  const latest = useRef(game.ratings) // critérios mais recentes, mesmo antes de a tela atualizar
+  latest.current = game.ratings
+  return (
+    <section className="rating-section">
+      <div className="rating-head">
+        <h4>Minha nota</h4>
+        {game.rating !== null ? (
+          <span className="rating-overall" title={legacy ? 'Nota dada antes dos critérios' : `Média de ${rated} de 5 critérios`}>
+            <b>{fmtRating(game.rating)}</b>
+            <Stars value={game.rating} size={16} />
+          </span>
+        ) : (
+          <span className="rating-overall unrated">Sem nota</span>
+        )}
+      </div>
+      <ul className="criteria">
+        {RATING_CRITERIA.map((k) => {
+          const v = game.ratings[k] ?? null
+          return (
+            <li key={k}>
+              <span className="crit-label">{CRITERION_LABELS[k]}</span>
+              <StarRating
+                value={v}
+                label={CRITERION_LABELS[k]}
+                onChange={(next) => {
+                  const ratings = { ...latest.current }
+                  if (next === null) delete ratings[k]
+                  else ratings[k] = next
+                  latest.current = ratings
+                  onPatch({ ratings })
+                }}
+              />
+              <span className={`crit-value${v === null ? ' unrated' : ''}`}>{fmtRating(v)}</span>
+            </li>
+          )
+        })}
+      </ul>
+      {legacy && <p className="rating-hint">Nota antiga. Avalie os critérios para recalcular a média.</p>}
+    </section>
   )
 }

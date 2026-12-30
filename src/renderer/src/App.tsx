@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { GamePatch, GameRecord, PlatformId, PrivacyStatus } from '../../shared/types'
+import { cleanCriteria, overallRating, type GamePatch, type GameRecord, type PlatformId, type PrivacyStatus } from '../../shared/types'
+import { BigPicture } from './BigPicture'
 import { DetailPanel } from './DetailPanel'
 import { DiscoverView } from './DiscoverView'
 import { GameCard, type BumpDir } from './GameCard'
@@ -66,6 +67,10 @@ function applyPatch(g: GameRecord, p: GamePatch): GameRecord {
   if (p.favorite !== undefined) next.favorite = p.favorite
   if (p.hidden !== undefined) next.hidden = p.hidden
   if (p.rating !== undefined) next.rating = p.rating
+  if (p.ratings !== undefined) {
+    next.ratings = cleanCriteria(p.ratings)
+    next.rating = overallRating(next.ratings)
+  }
   if (p.status !== undefined) next.status = p.status
   if (p.tags !== undefined) next.tags = p.tags
   if (p.title) next.title = p.title
@@ -97,6 +102,20 @@ export function App(): React.JSX.Element {
   const [menu, setMenu] = useState<{ x: number; y: number; items: (MenuItem | 'sep')[]; label: string } | null>(null)
   const [privacy, setPrivacy] = useState<PrivacyStatus>({ hasPassword: false, locked: false })
   const [dialog, setDialog] = useState<'unlock' | 'password' | null>(null)
+  const [bigPicture, setBigPicture] = useState(false)
+  const bigPictureRef = useRef(false)
+  bigPictureRef.current = bigPicture
+
+  const enterBigPicture = useCallback(() => {
+    setSelectedId(null)
+    setMenu(null)
+    setBigPicture(true)
+    void window.api.setFullscreen(true)
+  }, [])
+  const exitBigPicture = useCallback(() => {
+    setBigPicture(false)
+    void window.api.setFullscreen(false)
+  }, [])
   const gridRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | null>(null)
@@ -212,14 +231,23 @@ export function App(): React.JSX.Element {
         return next
       })
       void window.api.getGame(s.gameId).then(replaceGame)
+      // Voltou do jogo: a janela é restaurada; garante que continua em tela cheia.
+      if (!s.running && bigPictureRef.current) void window.api.setFullscreen(true)
       setStatsVersion((v) => v + 1)
     })
     const offUpdated = window.api.onGameUpdated((id) => void window.api.getGame(id).then(replaceGame))
     const offPrivacy = window.api.onPrivacyChanged((s) => setPrivacy(s))
+    // Saiu da tela cheia por fora (atalho do Windows): fecha o modo tela cheia junto.
+    const offFull = window.api.onFullscreen((on) => !on && setBigPicture(false))
+    // Abre em tela cheia se a preferência pedir, ou se a janela já estiver em tela cheia (página recarregada).
+    void Promise.all([window.api.getPref('bigpicture.startup'), window.api.isFullscreen()]).then(
+      ([pref, full]) => (pref === '1' || full) && enterBigPicture()
+    )
     return () => {
       offStatus()
       offUpdated()
       offPrivacy()
+      offFull()
     }
   }, [])
 
@@ -290,9 +318,10 @@ export function App(): React.JSX.Element {
         else if (search) setSearch('')
       },
       prevTab: () => (!inLibrary ? setView('library') : cyclePlatform(-1)),
-      nextTab: () => (!inLibrary ? setView('library') : cyclePlatform(1))
+      nextTab: () => (!inLibrary ? setView('library') : cyclePlatform(1)),
+      start: enterBigPicture
     },
-    !modalOpen
+    !modalOpen && !bigPicture
   )
 
   const openCardMenu = useCallback(
@@ -369,6 +398,7 @@ export function App(): React.JSX.Element {
           setCollection({ kind: 'all' })
         }}
         onCollection={openCollection}
+        onBigPicture={enterBigPicture}
       />
 
       {view === 'discover' ? (
@@ -505,6 +535,10 @@ export function App(): React.JSX.Element {
           onGenre={(genre) => setCollection({ kind: 'genre', value: genre })}
           onReplace={replaceGame}
         />
+      )}
+
+      {bigPicture && (
+        <BigPicture games={present} running={running} launching={launching} onPlay={(id) => void play(id)} onExit={exitBigPicture} />
       )}
 
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} label={menu.label} onClose={() => setMenu(null)} />}

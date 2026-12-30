@@ -95,6 +95,14 @@ const MIGRATIONS: string[] = [
     title        TEXT NOT NULL,
     dismissed_at TEXT NOT NULL
   );
+  `,
+  // 4 — nota com meias estrelas (REAL) e nota por critério
+  `
+  ALTER TABLE games ADD COLUMN rating_half REAL CHECK (rating_half IS NULL OR rating_half BETWEEN 0.5 AND 5);
+  UPDATE games SET rating_half = rating;
+  ALTER TABLE games DROP COLUMN rating;
+  ALTER TABLE games RENAME COLUMN rating_half TO rating;
+  ALTER TABLE games ADD COLUMN rating_criteria TEXT NOT NULL DEFAULT '{}'; -- JSON {gameplay, fun, graphics, sound, story}
   `
 ]
 

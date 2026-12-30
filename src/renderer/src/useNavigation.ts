@@ -18,6 +18,10 @@ export interface NavHandlers {
   back: () => void
   prevTab: () => void
   nextTab: () => void
+  /** Start (botão 9) ou F11: entra/sai da tela cheia. */
+  start?: () => void
+  /** Select/Back (botão 8). */
+  select?: () => void
 }
 
 const REPEAT_DELAY = 380
@@ -39,6 +43,11 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!enabledRef.current) return
+      if (e.key === 'F11' && ref.current.start) {
+        e.preventDefault()
+        ref.current.start()
+        return
+      }
       if (e.key === 'Escape') {
         if (isTyping(e.target)) (e.target as HTMLElement).blur()
         ref.current.back()
@@ -106,6 +115,8 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
       edge(3, h.details)
       edge(4, h.prevTab)
       edge(5, h.nextTab)
+      if (h.start) edge(9, h.start)
+      if (h.select) edge(8, h.select)
 
       // Direção: D-pad ou analógico, com repetição ao segurar
       const ax = pad.axes[0] ?? 0

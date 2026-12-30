@@ -37,9 +37,40 @@ interface Props {
   onView: (v: View) => void
   onPlatform: (p: PlatformId | 'all') => void
   onCollection: (c: Collection) => void
+  onBigPicture: () => void
 }
 
-export function Sidebar({ games, view, platform, collection, privacy, onView, onPlatform, onCollection }: Props): React.JSX.Element {
+const svg = (d: React.ReactNode): React.JSX.Element => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {d}
+  </svg>
+)
+
+const NavIcon = {
+  library: svg(
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="2" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
+    </>
+  ),
+  stats: svg(<path d="M5 20V11M12 20V4M19 20v-6" />),
+  discover: svg(
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" />
+    </>
+  ),
+  tv: svg(
+    <>
+      <path d="M7 9.5h10a4 4 0 0 1 3.9 4.8l-.7 3.2a2.4 2.4 0 0 1-4.2 1L14.6 17H9.4L8 18.5a2.4 2.4 0 0 1-4.2-1l-.7-3.2A4 4 0 0 1 7 9.5Z" />
+      <path d="M8.5 12.5v2M7.5 13.5h2M15.5 13h.01M17 14.5h.01" />
+    </>
+  )
+}
+
+export function Sidebar({ games, view, platform, collection, privacy, onView, onPlatform, onCollection, onBigPicture }: Props): React.JSX.Element {
   const [expanded, setExpanded] = useState<{ tags: boolean; genres: boolean }>({ tags: false, genres: false })
   const inLibrary = view === 'library'
   const visible = games.filter((g) => !g.hidden)
@@ -90,15 +121,21 @@ export function Sidebar({ games, view, platform, collection, privacy, onView, on
     <aside className="sidebar">
       <PillTabs<View>
         label="Seções"
-        className="views"
+        vertical
+        className="nav-pills"
         value={view}
         onChange={onView}
         items={[
-          { id: 'library', label: 'Biblioteca' },
-          { id: 'stats', label: 'Estatísticas' },
-          { id: 'discover', label: 'Descobrir' }
+          { id: 'library', label: <>{NavIcon.library}<span>Biblioteca</span></> },
+          { id: 'stats', label: <>{NavIcon.stats}<span>Estatísticas</span></> },
+          { id: 'discover', label: <>{NavIcon.discover}<span>Descobrir</span></> }
         ]}
       />
+      <button className="nav-big" onClick={onBigPicture} title="Tela cheia para jogar com controle (Start ou F11)">
+        {NavIcon.tv}
+        <span>Tela cheia</span>
+        <kbd>F11</kbd>
+      </button>
 
       <h3>Plataformas</h3>
       <PillTabs<PlatformId | 'all'>

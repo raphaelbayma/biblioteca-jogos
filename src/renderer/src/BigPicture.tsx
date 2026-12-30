@@ -1,0 +1,306 @@
+/**
+ * Modo tela cheia para jogar com controle, no estilo "sala de estar".
+ *
+ *   D-pad / analógico   navegar          A   jogar
+ *   Y                   detalhes         B   voltar
+ *   LB / RB             plataforma       Start ou Select   sair da tela cheia
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { PLATFORM_LABELS, STATUS_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
+import { Cover } from './GameCard'
+import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { PillTabs, usePulse } from './motion'
+import { PLATFORM_TABS } from './Sidebar'
+import { useNavigation } from './useNavigation'
+import { fmtRating, Stars } from './StarRating'
+
+interface Props {
+  games: GameRecord[]
+  running: Set<number>
+  launching: number | null
+  onPlay: (id: number) => void
+  onExit: () => void
+}
+
+interface Row {
+  title: string
+  games: GameRecord[]
+}
+
+type Bump = { key: string; dir: 'left' | 'right' | 'up' | 'down'; n: number } | null
+
+function Btn({ k, children }: { k: 'A' | 'B' | 'Y' | 'X' | 'LB' | 'RB' | 'Start'; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <span className="bp-prompt">
+      <span className={`bp-key key-${k.toLowerCase()}`}>{k}</span>
+      {children}
+    </span>
+  )
+}
+
+function useClock(): string {
+  const fmt = (): string => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  const [now, setNow] = useState(fmt)
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(fmt()), 15_000)
+    return () => window.clearInterval(t)
+  }, [])
+  return now
+}
+
+export function BigPicture({ games, running, launching, onPlay, onExit }: Props): React.JSX.Element {
+  const [platform, setPlatform] = useState<PlatformId | 'all'>('all')
+  const [rowIdx, setRowIdx] = useState(0)
+  const [cols, setCols] = useState<number[]>([])
+  const [details, setDetails] = useState(false)
+  const [bump, setBump] = useState<Bump>(null)
+  const [hint, setHint] = useState(false)
+  const [idle, setIdle] = useState(false)
+  const [playPulse, pulsePlay] = usePulse()
+  const clock = useClock()
+  const rowsRef = useRef<HTMLDivElement>(null)
+
+  const rows = useMemo<Row[]>(() => {
+    const list = games.filter((g) => !g.hidden && (platform === 'all' || g.platform === platform))
+    const byName = [...list].sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'))
+    const recent = list
+      .filter((g) => g.lastPlayedAt)
+      .sort((a, b) => b.lastPlayedAt!.localeCompare(a.lastPlayedAt!))
+      .slice(0, 12)
+    const favs = byName.filter((g) => g.favorite)
+    return [
+      { title: 'Continuar jogando', games: recent },
+      { title: 'Favoritos', games: favs },
+      { title: platform === 'all' ? 'Todos os jogos' : PLATFORM_LABELS[platform], games: byName }
+    ].filter((r) => r.games.length > 0)
+  }, [games, platform])
+
+  // Troca de plataforma: volta para o começo.
+  useEffect(() => {
+    setRowIdx(0)
+    setCols([])
+  }, [platform])
+
+  const row = rows[Math.min(rowIdx, rows.length - 1)]
+  const col = Math.min(cols[rowIdx] ?? 0, (row?.games.length ?? 1) - 1)
+  const game = row?.games[col] ?? null
+
+  // Mantém a linha em foco à vista.
+  useEffect(() => {
+    rowsRef.current?.querySelector(`[data-row="${rowIdx}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [rowIdx])
+
+  // Esconde o cursor parado (tela de TV).
+  useEffect(() => {
+    let t = window.setTimeout(() => setIdle(true), 2500)
+    const onMove = (): void => {
+      setIdle(false)
+      window.clearTimeout(t)
+      t = window.setTimeout(() => setIdle(true), 2500)
+    }
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.clearTimeout(t)
+    }
+  }, [])
+
+  const edge = (dir: 'left' | 'right' | 'up' | 'down'): void =>
+    setBump((b) => ({ key: `${rowIdx}:${col}`, dir, n: (b?.n ?? 0) + 1 }))
+
+  const cyclePlatform = (d: 1 | -1): void => {
+    const ids = PLATFORM_TABS.map((t) => t.id)
+    setPlatform((p) => ids[(ids.indexOf(p) + d + ids.length) % ids.length]!)
+  }
+
+  const play = (id: number): void => {
+    pulsePlay()
+    onPlay(id)
+  }
+
+  useNavigation(
+    {
+      move: (dx, dy) => {
+        if (details || !row) return
+        if (dx) {
+          const next = col + dx
+          if (next < 0 || next >= row.games.length) return edge(dx < 0 ? 'left' : 'right')
+          setCols((c) => {
+            const n = [...c]
+            n[rowIdx] = next
+            return n
+          })
+        } else if (dy) {
+          const next = rowIdx + dy
+          if (next < 0 || next >= rows.length) return edge(dy < 0 ? 'up' : 'down')
+          setRowIdx(next)
+        }
+      },
+      confirm: () => game && play(game.id),
+      details: () => game && setDetails((d) => !d),
+      back: () => {
+        if (details) return setDetails(false)
+        setHint(true)
+        window.setTimeout(() => setHint(false), 2200)
+      },
+      prevTab: () => !details && cyclePlatform(-1),
+      nextTab: () => !details && cyclePlatform(1),
+      start: onExit,
+      select: onExit
+    },
+    true
+  )
+
+  const isRunning = game ? running.has(game.id) : false
+  const isLaunching = game ? launching === game.id : false
+
+  return (
+    <div className={`bp${idle ? ' bp-idle' : ''}`} role="application" aria-label="Modo tela cheia">
+      <div className="bp-bg" aria-hidden="true">
+        {game && (game.heroUrl ?? game.coverUrl) && (
+          <img key={game.id} className={game.heroUrl ? '' : 'blurred'} src={game.heroUrl ?? game.coverUrl!} alt="" />
+        )}
+      </div>
+
+      <header className="bp-top">
+        <span className="bp-shoulder">LB</span>
+        <PillTabs<PlatformId | 'all'>
+          label="Plataforma"
+          className="bp-tabs"
+          value={platform}
+          onChange={setPlatform}
+          items={PLATFORM_TABS.map((p) => ({ id: p.id, label: p.id === 'all' ? 'Todos' : p.label.replace('Nintendo ', '').replace('Game Boy Advance', 'GBA') }))}
+        />
+        <span className="bp-shoulder">RB</span>
+        <span className="bp-clock">{clock}</span>
+        <button className="bp-exit" onClick={onExit} title="Sair da tela cheia (Start)" aria-label="Sair da tela cheia">
+          ✕
+        </button>
+      </header>
+
+      {game ? (
+        <section className="bp-info" key={game.id}>
+          <p className="bp-platform">{PLATFORM_LABELS[game.platform]}</p>
+          <h1>{game.title}</h1>
+          <p className="bp-meta">
+            {isRunning ? (
+              <span className="bp-live">● Jogando agora</span>
+            ) : (
+              <>
+                {game.playtimeSeconds > 0 ? `${fmtPlaytime(game.playtimeSeconds)} jogadas` : 'Nunca jogado'}
+                {game.lastPlayedAt && ` · ${fmtLastPlayed(game.lastPlayedAt)}`}
+              </>
+            )}
+            {game.status && <span className="bp-chip">{STATUS_LABELS[game.status]}</span>}
+            {game.favorite && <span className="bp-chip bp-fav">♥ Favorito</span>}
+          </p>
+          <div className="bp-actions">
+            <button className={`bp-play ${playPulse}`} disabled={isRunning || isLaunching} onClick={() => play(game.id)}>
+              <span className="bp-key key-a">A</span>
+              {isRunning ? 'Jogando' : isLaunching ? 'Abrindo…' : 'Jogar'}
+            </button>
+            <button className="bp-ghost" onClick={() => setDetails(true)}>
+              <span className="bp-key key-y">Y</span>
+              Detalhes
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section className="bp-info">
+          <h1>Nada por aqui</h1>
+          <p className="bp-meta">Nenhum jogo nesta plataforma. Use LB / RB para trocar.</p>
+        </section>
+      )}
+
+      <div className="bp-rows" ref={rowsRef}>
+        {rows.map((r, ri) => (
+          <section key={r.title} className={`bp-row${ri === rowIdx ? ' current' : ''}`} data-row={ri}>
+            <h2>{r.title}</h2>
+            <div className="bp-track">
+              <div
+                className="bp-strip"
+                style={{ transform: `translateX(calc(${-Math.max(0, (ri === rowIdx ? col : (cols[ri] ?? 0)) - 2)} * (var(--bp-card) + var(--bp-gap))))` }}
+              >
+                {r.games.map((g, ci) => {
+                  const focused = ri === rowIdx && ci === col
+                  const b = focused && bump?.key === `${ri}:${ci}` ? bump : null
+                  return (
+                    <div
+                      key={`${g.id}-${b?.n ?? 0}`}
+                      className={`bp-card${focused ? ' focused' : ''}${running.has(g.id) ? ' running' : ''}${b ? ` bump-${b.dir}` : ''}`}
+                      onClick={() => {
+                        setRowIdx(ri)
+                        setCols((c) => {
+                          const n = [...c]
+                          n[ri] = ci
+                          return n
+                        })
+                      }}
+                      onDoubleClick={() => play(g.id)}
+                    >
+                      <Cover game={g} />
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <footer className="bp-bottom">
+        <Btn k="A">Jogar</Btn>
+        <Btn k="Y">Detalhes</Btn>
+        <Btn k="B">Voltar</Btn>
+        <Btn k="LB">/ RB Plataforma</Btn>
+        <Btn k="Start">Sair da tela cheia</Btn>
+      </footer>
+
+      {hint && <div className="bp-toast">Pressione Start ou Select para sair da tela cheia</div>}
+
+      {details && game && (
+        <div className="bp-details-backdrop" onClick={() => setDetails(false)}>
+          <article className="bp-details" onClick={(e) => e.stopPropagation()}>
+            <div className="bp-details-cover">
+              <Cover game={game} size="panel" />
+            </div>
+            <div className="bp-details-body">
+              <p className="bp-platform">{PLATFORM_LABELS[game.platform]}{game.releaseDate && ` · ${game.releaseDate}`}</p>
+              <h2>{game.title}</h2>
+              <dl className="bp-stats">
+                <div>
+                  <dt>Jogado</dt>
+                  <dd>{fmtPlaytime(game.playtimeSeconds, '0 min')}</dd>
+                </div>
+                <div>
+                  <dt>Última vez</dt>
+                  <dd>{fmtLastPlayed(game.lastPlayedAt)}</dd>
+                </div>
+                <div>
+                  <dt>Nota</dt>
+                  <dd>{game.rating !== null ? <span className="bp-rating">{fmtRating(game.rating)} <Stars value={game.rating} size={16} /></span> : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Tamanho</dt>
+                  <dd>{fmtSize(game.sizeBytes)}</dd>
+                </div>
+              </dl>
+              {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
+              {game.description && <p className="bp-desc">{game.description}</p>}
+              <div className="bp-actions">
+                <button className="bp-play" disabled={isRunning || isLaunching} onClick={() => play(game.id)}>
+                  <span className="bp-key key-a">A</span>
+                  {isRunning ? 'Jogando' : 'Jogar'}
+                </button>
+                <button className="bp-ghost" onClick={() => setDetails(false)}>
+                  <span className="bp-key key-b">B</span>
+                  Voltar
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      )}
+    </div>
+  )
+}

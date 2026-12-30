@@ -88,6 +88,41 @@ export const STATUS_LABELS: Record<GameStatus, string> = {
   abandoned: 'Abandonado'
 }
 
+/** Critérios da nota. A nota geral é a média dos critérios avaliados. */
+export const RATING_CRITERIA = ['gameplay', 'fun', 'graphics', 'sound', 'story'] as const
+export type RatingCriterion = (typeof RATING_CRITERIA)[number]
+export type RatingCriteria = Partial<Record<RatingCriterion, number>>
+
+export const CRITERION_LABELS: Record<RatingCriterion, string> = {
+  gameplay: 'Jogabilidade',
+  fun: 'Diversão',
+  graphics: 'Gráficos',
+  sound: 'Som',
+  story: 'História'
+}
+
+/** Arredonda para a meia estrela mais próxima, entre 0,5 e 5. */
+export function snapRating(v: number): number {
+  return Math.min(5, Math.max(0.5, Math.round(v * 2) / 2))
+}
+
+/** Mantém só critérios conhecidos com valores válidos (0,5 a 5, de meia em meia). */
+export function cleanCriteria(c: RatingCriteria | null | undefined): RatingCriteria {
+  const out: RatingCriteria = {}
+  for (const k of RATING_CRITERIA) {
+    const v = c?.[k]
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = snapRating(v)
+  }
+  return out
+}
+
+/** Média dos critérios avaliados, na meia estrela mais próxima; null se nenhum foi avaliado. */
+export function overallRating(c: RatingCriteria): number | null {
+  const values = RATING_CRITERIA.map((k) => c[k]).filter((v): v is number => typeof v === 'number')
+  if (values.length === 0) return null
+  return snapRating(values.reduce((a, b) => a + b, 0) / values.length)
+}
+
 export type MetaStatus = 'pending' | 'ok' | 'not_found' | 'error'
 
 /** Linha da tabela `games`, como a interface consome. */
@@ -109,7 +144,9 @@ export interface GameRecord {
   missing: boolean
   favorite: boolean
   hidden: boolean
+  /** Nota geral, de 0,5 a 5 em meias estrelas. Com critérios avaliados, é a média deles. */
   rating: number | null
+  ratings: RatingCriteria
   status: GameStatus | null
   notes: string | null
   addedAt: string
@@ -135,6 +172,8 @@ export interface GamePatch {
   favorite?: boolean
   hidden?: boolean
   rating?: number | null
+  /** Substitui todos os critérios; a nota geral é recalculada a partir deles. */
+  ratings?: RatingCriteria
   status?: GameStatus | null
   notes?: string | null
   /** null = volta ao nome detectado pelo scan. */

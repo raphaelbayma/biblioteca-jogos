@@ -93,6 +93,9 @@ const api = {
     ipcRenderer.invoke('privacy:removePassword', current),
   onPrivacyChanged: (cb: (s: PrivacyStatus) => void) => subscribe('privacy:changed', cb),
   openPlatformFolder: (platform: PlatformId): Promise<void> => ipcRenderer.invoke('app:openPlatformFolder', platform),
+  setFullscreen: (on: boolean): Promise<boolean> => ipcRenderer.invoke('window:setFullscreen', on),
+  isFullscreen: (): Promise<boolean> => ipcRenderer.invoke('window:isFullscreen'),
+  onFullscreen: (cb: (on: boolean) => void) => subscribe('window:fullscreen', cb),
 
   onGameStatus: (cb: (s: GameRunStatus) => void) => subscribe('game:status', cb),
   onGameUpdated: (cb: (gameId: number) => void) => subscribe('game:updated', cb),

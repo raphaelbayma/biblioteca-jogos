@@ -1,0 +1,110 @@
+export type PlatformId = 'pc' | 'gba' | 'nds' | 'switch'
+
+export const PLATFORM_LABELS: Record<PlatformId, string> = {
+  pc: 'PC',
+  gba: 'Game Boy Advance',
+  nds: 'Nintendo DS',
+  switch: 'Nintendo Switch'
+}
+
+/** Plataforma que depende de emulador: ROMs numa pasta + um executável que as abre. */
+export interface EmulatedPlatformConfig {
+  id: Exclude<PlatformId, 'pc'>
+  /** Pastas de ROMs. Relativas são resolvidas a partir de `root`. */
+  romDirs: string[]
+  extensions: string[]
+  emulator: {
+    /** Caminhos tentados em ordem; o primeiro que existir é usado. */
+    candidates: string[]
+    /** Argumentos de linha de comando; `{rom}` é substituído pelo caminho da ROM. */
+    args: string[]
+  }
+  /** Pastas de primeiro nível em `root` que pertencem a esta plataforma (não são jogos de PC). */
+  ownedDirs: string[]
+}
+
+export interface LibraryConfig {
+  root: string
+  platforms: EmulatedPlatformConfig[]
+  /** Pastas de primeiro nível que não são jogos nem pertencem a uma plataforma. */
+  ignoredDirs: string[]
+}
+
+export interface ExeCandidate {
+  path: string
+  /** Caminho relativo à pasta do jogo, para exibição. */
+  relPath: string
+  sizeBytes: number
+  score: number
+}
+
+export type ExeConfidence = 'high' | 'low' | 'none'
+
+export interface ScannedGame {
+  platform: PlatformId
+  /** Pasta do jogo (PC) ou arquivo da ROM. É a chave única do jogo. */
+  sourcePath: string
+  /** Nome como está no disco (pasta ou arquivo sem extensão). */
+  rawName: string
+  /** Nome limpo para exibição. */
+  title: string
+  /** Região extraída do nome No-Intro, quando houver. */
+  region: string | null
+  /** PC: executável escolhido. ROMs: null (quem abre é o emulador). */
+  exePath: string | null
+  exeCandidates: ExeCandidate[]
+  /** null para ROMs. */
+  exeConfidence: ExeConfidence | null
+  sizeBytes: number
+  savePath: string | null
+  saveModifiedAt: string | null
+}
+
+export interface EmulatorStatus {
+  platform: PlatformId
+  path: string | null
+  found: boolean
+  tried: string[]
+}
+
+export interface ScanReport {
+  root: string
+  scannedAt: string
+  durationMs: number
+  games: ScannedGame[]
+  emulators: EmulatorStatus[]
+  /** Pastas de primeiro nível que não viraram jogo, e por quê. */
+  skippedDirs: { name: string; reason: string }[]
+  warnings: string[]
+}
+
+/** Linha da tabela `games`, como a interface consome. */
+export interface GameRecord {
+  id: number
+  platform: PlatformId
+  sourcePath: string
+  rawName: string
+  title: string
+  region: string | null
+  exePath: string | null
+  exeCandidates: ExeCandidate[]
+  exeConfidence: ExeConfidence | null
+  sizeBytes: number
+  savePath: string | null
+  saveModifiedAt: string | null
+  missing: boolean
+  favorite: boolean
+  hidden: boolean
+  rating: number | null
+  status: string | null
+  addedAt: string
+  lastSeenAt: string
+  lastPlayedAt: string | null
+  playtimeSeconds: number
+}
+
+export interface SyncResult {
+  added: number
+  updated: number
+  markedMissing: number
+}

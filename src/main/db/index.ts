@@ -1,0 +1,99 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { dataDir } from '../config'
+
+/**
+ * Migrações em ordem. Cada uma roda uma única vez; a versão fica em PRAGMA user_version.
+ * Nunca editar uma migração já publicada: criar a próxima.
+ */
+const MIGRATIONS: string[] = [
+  // 1 — schema inicial
+  `
+  CREATE TABLE games (
+    id               INTEGER PRIMARY KEY,
+    platform         TEXT    NOT NULL CHECK (platform IN ('pc','gba','nds','switch')),
+    source_path      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    raw_name         TEXT    NOT NULL,
+    title            TEXT    NOT NULL,
+    title_locked     INTEGER NOT NULL DEFAULT 0,  -- 1 = título editado pelo usuário; o scan não sobrescreve
+    region           TEXT,
+    exe_path         TEXT,
+    exe_locked       INTEGER NOT NULL DEFAULT 0,  -- 1 = executável escolhido pelo usuário
+    exe_candidates   TEXT    NOT NULL DEFAULT '[]',
+    exe_confidence   TEXT,
+    launch_args      TEXT,
+    size_bytes       INTEGER NOT NULL DEFAULT 0,
+    save_path        TEXT,
+    save_modified_at TEXT,
+    favorite         INTEGER NOT NULL DEFAULT 0,
+    hidden           INTEGER NOT NULL DEFAULT 0,
+    rating           INTEGER CHECK (rating BETWEEN 1 AND 5),
+    status           TEXT    CHECK (status IN ('backlog','playing','beaten','completed','abandoned')),
+    notes            TEXT,
+    missing          INTEGER NOT NULL DEFAULT 0,
+    added_at         TEXT    NOT NULL,
+    last_seen_at     TEXT    NOT NULL
+  );
+
+  CREATE TABLE sessions (
+    id         INTEGER PRIMARY KEY,
+    game_id    INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    started_at TEXT    NOT NULL,
+    ended_at   TEXT,
+    seconds    INTEGER NOT NULL DEFAULT 0,
+    manual     INTEGER NOT NULL DEFAULT 0  -- 1 = horas lançadas à mão (jogadas antes do app)
+  );
+  CREATE INDEX sessions_game ON sessions(game_id, started_at);
+
+  CREATE TABLE tags (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind TEXT NOT NULL DEFAULT 'user' CHECK (kind IN ('user','genre'))
+  );
+  CREATE TABLE game_tags (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    tag_id  INTEGER NOT NULL REFERENCES tags(id)  ON DELETE CASCADE,
+    PRIMARY KEY (game_id, tag_id)
+  );
+
+  CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE VIEW game_stats AS
+    SELECT g.id AS game_id,
+           COALESCE(SUM(s.seconds), 0) AS playtime_seconds,
+           MAX(CASE WHEN s.manual = 0 THEN COALESCE(s.ended_at, s.started_at) END) AS last_played_at
+      FROM games g
+      LEFT JOIN sessions s ON s.game_id = g.id
+     GROUP BY g.id;
+  `
+]
+
+export function openDatabase(file = join(dataDir(), 'library.db')): DatabaseSync {
+  mkdirSync(join(file, '..'), { recursive: true })
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+  migrate(db)
+  return db
+}
+
+function migrate(db: DatabaseSync): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number }
+  let version = row.user_version
+  while (version < MIGRATIONS.length) {
+    const sql = MIGRATIONS[version]!
+    db.exec('BEGIN')
+    try {
+      db.exec(sql)
+      db.exec(`PRAGMA user_version = ${version + 1}`)
+      db.exec('COMMIT')
+    } catch (err) {
+      db.exec('ROLLBACK')
+      throw new Error(`Falha na migração ${version + 1}: ${(err as Error).message}`)
+    }
+    version++
+  }
+}

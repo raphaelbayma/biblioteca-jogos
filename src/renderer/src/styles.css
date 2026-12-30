@@ -1,0 +1,68 @@
+:root {
+  --bg: #11151c;
+  --surface: #1a2029;
+  --surface-2: #232b37;
+  --text: #dfe5ec;
+  --muted: #8592a3;
+  --accent: #4fa3e0;
+  --warn: #e0a84f;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+
+.app { padding: 0 28px 40px; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--surface-2);
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+.topbar h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: 0.02em; }
+
+.tabs { display: flex; gap: 4px; flex: 1; }
+.tabs button,
+.primary {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 7px 14px;
+}
+.tabs button { background: transparent; color: var(--muted); }
+.tabs button span { opacity: 0.6; margin-left: 4px; font-size: 12px; }
+.tabs button:hover { color: var(--text); background: var(--surface); }
+.tabs button.active { color: var(--text); background: var(--surface-2); }
+
+.primary { background: var(--accent); color: #0b1118; font-weight: 600; }
+.primary:disabled { opacity: 0.6; cursor: progress; }
+
+.status { color: var(--muted); font-size: 13px; margin: 14px 0 0; }
+
+.games { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+.games th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 8px 12px;
+}
+.games td { padding: 10px 12px; border-top: 1px solid var(--surface); vertical-align: top; }
+.games tr:hover td { background: var(--surface); }
+.games td strong { display: block; font-weight: 600; }
+.games td small { color: var(--muted); font-size: 12px; }
+.games code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; color: var(--text); }
+.games .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.games .muted { color: var(--muted); }
+.games .warn { color: var(--warn); font-style: normal; font-size: 12px; margin-left: 8px; }
+.games .empty { color: var(--muted); text-align: center; padding: 32px; }

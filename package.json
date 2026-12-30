@@ -1,0 +1,35 @@
+{
+  "name": "biblioteca-jogos",
+  "productName": "Biblioteca de Jogos",
+  "version": "0.1.0",
+  "description": "Biblioteca local de jogos (PC, GBA, NDS, Switch) no estilo Steam, baseada em C:\\Games",
+  "private": true,
+  "main": "out/main/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "scan": "tsx scripts/scan.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.3",
+    "electron-vite": "^6.0.0",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "electron@45.8.3": true
+  }
+}

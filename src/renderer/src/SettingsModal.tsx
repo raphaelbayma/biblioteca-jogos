@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeysStatus, KeysTestResult, PrivacyStatus } from '../../shared/types'
-import { BackupSettings, BigPictureSettings, DiscordSettings, SuggestionSettings } from './MoreSettings'
+import { BackupSettings, BigPictureSettings, DiscordSettings, EmulatorSettings, SuggestionSettings } from './MoreSettings'
 import { Icon, PillTabs } from './motion'
 import { PasswordDialog } from './PrivacyDialogs'
 import { ThemePicker } from './ThemePicker'
 
-export type SettingsTab = 'aparencia' | 'capas' | 'saves' | 'privacidade' | 'integracoes'
+export type SettingsTab = 'aparencia' | 'capas' | 'emuladores' | 'saves' | 'privacidade' | 'integracoes'
 
 interface Props {
   initialTab: SettingsTab
@@ -192,6 +192,7 @@ export function SettingsModal({ initialTab, privacy, onPrivacy, onClose }: Props
           items={[
             { id: 'aparencia', label: 'Aparência' },
             { id: 'capas', label: 'Capas' },
+            { id: 'emuladores', label: 'Emuladores' },
             { id: 'saves', label: 'Saves' },
             { id: 'privacidade', label: 'Privacidade' },
             { id: 'integracoes', label: 'Discord' }
@@ -206,6 +207,7 @@ export function SettingsModal({ initialTab, privacy, onPrivacy, onClose }: Props
             </>
           )}
           {tab === 'capas' && <KeysSettings />}
+          {tab === 'emuladores' && <EmulatorSettings />}
           {tab === 'saves' && <BackupSettings />}
           {tab === 'privacidade' && <PrivacySettings privacy={privacy} onPrivacy={onPrivacy} />}
           {tab === 'integracoes' && (

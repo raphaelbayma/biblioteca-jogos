@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import type { EmulatorChoice, EmulatorInfo } from '../../shared/types'
 import { Toggle } from './controls'
+import { PillTabs } from './motion'
 
 export function BackupSettings(): React.JSX.Element {
   const [auto, setAuto] = useState(true)
@@ -187,6 +189,78 @@ export function BigPictureSettings(): React.JSX.Element {
           }}
         />
       </div>
+    </>
+  )
+}
+
+const EMU_PLATFORM: Record<EmulatorInfo['platform'], string> = { gba: 'Game Boy Advance', nds: 'Nintendo DS' }
+
+export function EmulatorSettings(): React.JSX.Element {
+  const [list, setList] = useState<EmulatorInfo[] | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    void window.api.getEmulators().then(setList)
+  }, [])
+  const anyRetroArch = list?.some((e) => e.retroarchFound) ?? false
+
+  const choose = (e: EmulatorInfo, choice: EmulatorChoice): void => {
+    setList((l) => l?.map((x) => (x.platform === e.platform ? { ...x, choice } : x)) ?? null)
+    void window.api.setEmulator(e.platform, choice)
+  }
+
+  return (
+    <>
+      <h3 className="modal-section">Emulador de cada plataforma</h3>
+      {list?.map((e) => (
+        <div className="setting-row" key={e.platform}>
+          <div>
+            <strong>{EMU_PLATFORM[e.platform]}</strong>
+            <p className="small muted">
+              {!e.retroarchFound
+                ? `RetroArch não encontrado em C:\\Games\\RetroArch. Os jogos abrem no ${e.nativeName}.`
+                : e.choice === 'retroarch'
+                  ? 'Abre no RetroArch, com RetroAchievements. Os saves ficam em C:\\Games\\RetroArch\\saves.'
+                  : `Abre no ${e.nativeName}${e.nativeFound ? '' : ' (não encontrado)'}. Os saves ficam ao lado da ROM.`}
+            </p>
+          </div>
+          {e.retroarchFound && (
+            <PillTabs<EmulatorChoice>
+              label={`Emulador de ${EMU_PLATFORM[e.platform]}`}
+              className="emu-choice"
+              value={e.choice}
+              onChange={(c) => choose(e, c)}
+              items={[
+                { id: 'native', label: e.nativeName },
+                { id: 'retroarch', label: 'RetroArch' }
+              ]}
+            />
+          )}
+        </div>
+      ))}
+      <p className="small muted">
+        Os dois emuladores guardam saves separados: trocar de um para o outro não apaga nada, mas o progresso feito num não aparece no outro.
+      </p>
+
+      {anyRetroArch && (
+        <>
+          <h3 className="modal-section">RetroAchievements</h3>
+          <ol className="small emu-steps">
+            <li>Crie uma conta gratuita em retroachievements.org.</li>
+            <li>
+              Abra o RetroArch abaixo e vá em <b>Configurações → Usuário → Contas → RetroAchievements</b>. Entre com seu usuário e senha. O RetroArch guarda só um código de acesso, não a senha.
+            </li>
+            <li>Escolha RetroArch acima e jogue pelo app. No começo do jogo aparece quantas conquistas ele tem.</li>
+          </ol>
+          <p className="small muted">No RetroArch, Start + Select no controle (ou F1 no teclado) abre o menu. O modo hardcore está desligado, então save states continuam liberados.</p>
+          <div className="setting-row">
+            <span />
+            <button className="secondary" onClick={() => window.api.openRetroArch().catch((e: Error) => setErr(e.message))}>
+              Abrir o RetroArch
+            </button>
+          </div>
+          {err && <p className="small err">{err}</p>}
+        </>
+      )}
     </>
   )
 }

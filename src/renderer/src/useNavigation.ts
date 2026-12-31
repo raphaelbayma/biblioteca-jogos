@@ -9,6 +9,7 @@ import { subscribeGamepad } from './gamepad'
  *   I / Y                                abrir ou fechar detalhes
  *   Esc / B                              fechar detalhes
  *   Q, E / LB, RB                        plataforma anterior / próxima
+ *   X, C / X                             conquistas (modo tela cheia)
  *
  * O controle só é lido com a janela em foco: jogando com ele, a biblioteca (minimizada) não reage.
  */
@@ -23,6 +24,8 @@ export interface NavHandlers {
   start?: () => void
   /** Select/Back (botão 8). */
   select?: () => void
+  /** Botão X (botão 2), ou X / C no teclado. */
+  extra?: () => void
 }
 
 const REPEAT_DELAY = 380
@@ -72,7 +75,8 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
         q: h.prevTab,
         Q: h.prevTab,
         e: h.nextTab,
-        E: h.nextTab
+        E: h.nextTab,
+        ...(h.extra ? { x: h.extra, X: h.extra, c: h.extra, C: h.extra } : {})
       }
       const fn = map[e.key]
       if (fn) {
@@ -133,6 +137,7 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
       edge(5, h.nextTab)
       if (h.start) edge(9, h.start)
       if (h.select) edge(8, h.select)
+      if (h.extra) edge(2, h.extra)
 
       // Direção: D-pad ou analógico, com repetição ao segurar
       const ax = pad.axes[0] ?? 0

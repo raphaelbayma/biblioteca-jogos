@@ -4,6 +4,8 @@ import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ExeCandidate, LibraryConfig, PlatformId } from '../shared/types'
 import { startSession, updateSession } from './db/sessions'
+import { getPref } from './db/stats'
+import { RETROARCH } from './config'
 
 /** Intervalo de checagem de "o jogo ainda está aberto?". */
 const POLL_MS = 15_000
@@ -50,6 +52,15 @@ export async function resolveEmulator(config: LibraryConfig, platform: PlatformI
     if (await exists(full)) return full
   }
   return null
+}
+
+/** RetroArch e o núcleo da plataforma, se os dois existirem. */
+export async function resolveRetroArch(platform: PlatformId): Promise<{ exe: string; core: string } | null> {
+  const coreFile = RETROARCH.cores[platform]
+  if (!coreFile) return null
+  const exe = join(RETROARCH.dir, RETROARCH.exe)
+  const core = join(RETROARCH.dir, 'cores', coreFile)
+  return (await exists(exe)) && (await exists(core)) ? { exe, core } : null
 }
 
 /** Inicia um processo desanexado do app (fechar a biblioteca não fecha o jogo). */
@@ -204,12 +215,21 @@ export class GameLauncher {
   }
 
   private async launchEmulated(game: GameRow): Promise<void> {
-    const emulator = await resolveEmulator(this.config, game.platform)
-    if (!emulator) throw new Error(`Emulador de ${game.platform.toUpperCase()} não encontrado.`)
     if (!(await exists(game.source_path))) throw new Error(`ROM de ${game.title} não encontrada.`)
-
-    const platform = this.config.platforms.find((p) => p.id === game.platform)!
-    const args = platform.emulator.args.map((a) => a.replace('{rom}', game.source_path))
+    let emulator: string
+    let args: string[]
+    if (getPref(this.db, `emulator.${game.platform}`) === 'retroarch') {
+      const ra = await resolveRetroArch(game.platform)
+      if (!ra) throw new Error(`RetroArch ou o núcleo de ${game.platform.toUpperCase()} não encontrado em ${RETROARCH.dir}.`)
+      emulator = ra.exe
+      args = ['-L', ra.core, game.source_path]
+    } else {
+      const found = await resolveEmulator(this.config, game.platform)
+      if (!found) throw new Error(`Emulador de ${game.platform.toUpperCase()} não encontrado.`)
+      emulator = found
+      const platform = this.config.platforms.find((p) => p.id === game.platform)!
+      args = platform.emulator.args.map((a) => a.replace('{rom}', game.source_path))
+    }
 
     const child = spawn(emulator, args, { cwd: dirname(emulator), detached: true, stdio: 'ignore' })
     await new Promise<void>((resolve, reject) => {

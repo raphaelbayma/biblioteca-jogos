@@ -1,6 +1,7 @@
 /**
  * Descobre onde estão os saves de um jogo:
- *  - ROMs: arquivos com o mesmo nome da ROM (.sav, .srm, .dsv, save states…), na pasta da ROM;
+ *  - ROMs: arquivos com o mesmo nome da ROM (.sav, .srm, .dsv, save states…), na pasta da ROM e nas
+ *    pastas saves e states do RetroArch;
  *  - PC: caminhos do catálogo do Ludusavi, com os marcadores (<winLocalAppData>, <base>…) resolvidos;
  *  - qualquer jogo: pastas ou arquivos adicionados à mão pelo usuário.
  */
@@ -8,6 +9,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, sep } from 'node:path'
 import type { PlatformId, SaveLocation } from '../../shared/types'
+import { RETROARCH } from '../config'
 import { findInIndex, saveIndex } from './ludusavi'
 
 export interface KnownFolders {
@@ -26,7 +28,7 @@ export interface SaveGame {
   customDirs: string[]
 }
 
-const EMU_SAVE_EXT = /^\.(sav|srm|dsv|sgm|ss[0-9]|ml[1-8])$/i
+const EMU_SAVE_EXT = /^\.(sav|srm|dsv|sgm|ss[0-9]|ml[1-8]|state[0-9]*)$/i
 
 export function defaultFolders(): KnownFolders {
   const home = homedir()
@@ -124,12 +126,13 @@ export async function measure(path: string): Promise<{ kind: 'file' | 'dir'; siz
 }
 
 async function emulatorSaves(game: SaveGame): Promise<string[]> {
-  const dir = dirname(game.sourcePath)
   const stem = basename(game.sourcePath, extname(game.sourcePath)).toLowerCase()
-  const entries = await readdir(dir).catch(() => [] as string[])
-  return entries
-    .filter((e) => EMU_SAVE_EXT.test(extname(e)) && basename(e, extname(e)).toLowerCase() === stem)
-    .map((e) => join(dir, e))
+  const out: string[] = []
+  for (const dir of [dirname(game.sourcePath), join(RETROARCH.dir, 'saves'), join(RETROARCH.dir, 'states')]) {
+    const entries = await readdir(dir).catch(() => [] as string[])
+    for (const e of entries) if (EMU_SAVE_EXT.test(extname(e)) && basename(e, extname(e)).toLowerCase() === stem) out.push(join(dir, e))
+  }
+  return out
 }
 
 /** Remove caminhos que estão dentro de outro caminho já listado. */

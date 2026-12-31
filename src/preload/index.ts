@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AchievementState,
+  EmulatorChoice,
+  EmulatorInfo,
   GamePatch,
   Goals,
   JourneyData,
@@ -59,6 +61,9 @@ const api = {
     ipcRenderer.invoke('sessions:delete', sessionId, gameId),
 
   getPref: (key: string): Promise<string | null> => ipcRenderer.invoke('prefs:get', key),
+  getEmulators: (): Promise<EmulatorInfo[]> => ipcRenderer.invoke('emulators:info'),
+  setEmulator: (platform: 'gba' | 'nds', choice: EmulatorChoice): Promise<void> => ipcRenderer.invoke('emulators:set', platform, choice),
+  openRetroArch: (): Promise<void> => ipcRenderer.invoke('retroarch:open'),
   setPref: (key: string, value: string): Promise<void> => ipcRenderer.invoke('prefs:set', key, value),
 
   keysStatus: (): Promise<KeysStatus> => ipcRenderer.invoke('keys:status'),

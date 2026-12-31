@@ -255,6 +255,8 @@ export function App(): React.JSX.Element {
     const offPrivacy = window.api.onPrivacyChanged((s) => setPrivacy(s))
     // Conquista nova: aviso com atalho para a aba.
     const offAch = window.api.onAchievements((list) => {
+      // No modo tela cheia o aviso é dele (no alto, com a medalha).
+      if (bigPictureRef.current) return
       const names = list.map((x) => `${x.title} (${TIER_LABELS[x.tier]})`)
       flash({
         text:

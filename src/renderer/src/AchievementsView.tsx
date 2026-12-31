@@ -49,7 +49,7 @@ const ICON_PATHS: Record<AchievementIcon, React.ReactNode> = {
   )
 }
 
-function Medal({ a, size = 52 }: { a: AchievementState; size?: number }): React.JSX.Element {
+export function Medal({ a, size = 52 }: { a: AchievementState; size?: number }): React.JSX.Element {
   return (
     <span
       className={`ach-medal tier-${a.tier}${a.unlockedAt ? '' : ' locked'}`}
@@ -65,7 +65,7 @@ function Medal({ a, size = 52 }: { a: AchievementState; size?: number }): React.
 
 /* ---------- Anel de progresso ---------- */
 
-function Ring({ value, max, size = 64, stroke = 7, children }: { value: number; max: number; size?: number; stroke?: number; children?: React.ReactNode }): React.JSX.Element {
+export function Ring({ value, max, size = 64, stroke = 7, children }: { value: number; max: number; size?: number; stroke?: number; children?: React.ReactNode }): React.JSX.Element {
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
   const pct = max > 0 ? Math.min(1, value / max) : 0
@@ -91,14 +91,14 @@ function Ring({ value, max, size = 64, stroke = 7, children }: { value: number; 
 
 /* ---------- Formatação ---------- */
 
-const fmtNum = (v: number, unit: 'h' | ''): string =>
+export const fmtNum = (v: number, unit: 'h' | ''): string =>
   unit === 'h' ? `${v < 10 ? v.toFixed(1).replace('.', ',') : Math.floor(v)} h` : String(Math.floor(v))
 
-function fmtDate(iso: string): string {
+export function fmtDate(iso: string): string {
   return new Date(iso).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '')
 }
 
-function remaining(a: AchievementState): string {
+export function remaining(a: AchievementState): string {
   if (!a.progress) return ''
   const left = a.progress.target - a.progress.current
   return a.progress.unit === 'h' ? `faltam ${fmtNum(left, 'h')}` : `faltam ${Math.ceil(left)}`

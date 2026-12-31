@@ -2,18 +2,19 @@ import { resolve, join, sep } from 'node:path'
 import { evaluate, setShowcase, writeGoals } from './achievements'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } from 'electron'
-import { PLATFORM_LABELS, type GamePatch, type Goals, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
+import { PLATFORM_LABELS, type EmulatorChoice, type EmulatorInfo, type GamePatch, type Goals, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
 import { DiscordPresence } from './discord'
 import { Privacy } from './privacy'
 import { SavesService } from './saves'
 import { clearDismissed, dismissSuggestion, getSuggestions } from './suggestions'
-import { DEFAULT_CONFIG, dataDir, mediaDir } from './config'
+import { DEFAULT_CONFIG, RETROARCH, dataDir, mediaDir } from './config'
 import { openDatabase } from './db'
 import { listAllTags, listGames, setMetaTerm, syncScan, updateGame } from './db/library'
 import { closeDanglingSessions } from './db/sessions'
 import { deleteSession, getPref, getStats, listSessions, setManualSeconds, setPref } from './db/stats'
 import { keysStatus, loadKeys, saveKeys } from './keys'
-import { GameLauncher } from './launcher'
+import { GameLauncher, resolveEmulator, resolveRetroArch } from './launcher'
+import { spawn } from 'node:child_process'
 import { MetadataService, type MetadataKeys } from './metadata'
 import { HttpError } from './metadata/http'
 import { igdbTest } from './metadata/igdb'
@@ -407,6 +408,29 @@ app.whenReady().then(() => {
   // Preferências (não secretas)
   ipcMain.handle('prefs:get', (_e, key: string) => getPref(db, key))
   ipcMain.handle('prefs:set', (_e, key: string, value: string) => setPref(db, key, value))
+
+  // Emulador de cada plataforma: o próprio (mGBA, melonDS) ou o RetroArch.
+  ipcMain.handle('emulators:info', async (): Promise<EmulatorInfo[]> => {
+    const names = { gba: 'mGBA', nds: 'melonDS' } as const
+    return Promise.all(
+      (['gba', 'nds'] as const).map(async (p) => ({
+        platform: p,
+        nativeName: names[p],
+        nativeFound: !!(await resolveEmulator(DEFAULT_CONFIG, p)),
+        retroarchFound: !!(await resolveRetroArch(p)),
+        choice: (getPref(db, `emulator.${p}`) === 'retroarch' ? 'retroarch' : 'native') as EmulatorChoice
+      }))
+    )
+  })
+  ipcMain.handle('emulators:set', (_e, platform: 'gba' | 'nds', choice: EmulatorChoice) =>
+    setPref(db, `emulator.${platform}`, choice === 'retroarch' ? 'retroarch' : 'native')
+  )
+  // Abre o RetroArch sem jogo (para entrar na conta do RetroAchievements, por exemplo).
+  ipcMain.handle('retroarch:open', async () => {
+    const ra = await resolveRetroArch('gba')
+    if (!ra) throw new Error(`RetroArch não encontrado em ${RETROARCH.dir}.`)
+    spawn(ra.exe, [], { cwd: RETROARCH.dir, detached: true, stdio: 'ignore' }).unref()
+  })
 
   // Chaves das APIs
   ipcMain.handle('keys:status', () => keysStatus(keys))

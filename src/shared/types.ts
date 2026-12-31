@@ -368,3 +368,17 @@ export interface JourneyData {
     weeks: { start: string; state: WeekState }[]
   }
 }
+
+/* ---------- Emuladores (emulador próprio ou RetroArch) ---------- */
+
+export type EmulatorChoice = 'native' | 'retroarch'
+
+export interface EmulatorInfo {
+  platform: 'gba' | 'nds'
+  /** Nome do emulador próprio da plataforma (mGBA, melonDS). */
+  nativeName: string
+  nativeFound: boolean
+  /** RetroArch e o núcleo da plataforma estão instalados. */
+  retroarchFound: boolean
+  choice: EmulatorChoice
+}

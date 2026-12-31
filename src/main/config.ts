@@ -8,7 +8,7 @@ import type { LibraryConfig } from '../shared/types'
 export const DEFAULT_CONFIG: LibraryConfig = {
   root: 'C:\\Games',
   // Pastas de C:\Games que não são jogos.
-  ignoredDirs: ['Backups de Saves'],
+  ignoredDirs: ['Backups de Saves', 'RetroArch'],
   platforms: [
     {
       id: 'gba',
@@ -43,6 +43,16 @@ export const DEFAULT_CONFIG: LibraryConfig = {
       ownedDirs: ['Emulador SW2', 'Switch']
     }
   ]
+}
+
+/**
+ * RetroArch portátil em C:\Games\RetroArch, como alternativa ao mGBA e ao melonDS (traz o
+ * RetroAchievements). A escolha é por plataforma, na preferência emulator.<plataforma>.
+ */
+export const RETROARCH = {
+  dir: join(DEFAULT_CONFIG.root, 'RetroArch'),
+  exe: 'retroarch.exe',
+  cores: { gba: 'mgba_libretro.dll', nds: 'melondsds_libretro.dll' } as Partial<Record<string, string>>
 }
 
 /** Pasta de dados do app (banco, cache de capas). Igual para o Electron e para o script de linha de comando. */

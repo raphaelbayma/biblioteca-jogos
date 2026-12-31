@@ -4,9 +4,12 @@
  *   D-pad / analógico   navegar          A   jogar
  *   Y                   detalhes         B   voltar
  *   LB / RB             plataforma       Start ou Select   sair da tela cheia
+ *   X                   conquistas e nível
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, type GameRecord, type PlatformId } from '../../shared/types'
+import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, TIER_LABELS, type AchievementState, type GameRecord, type JourneyData, type PlatformId } from '../../shared/types'
+import { Medal, Ring } from './AchievementsView'
+import { BigPictureAchievements, BpUnlockBanner } from './BigPictureAchievements'
 import { Cover } from './GameCard'
 import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
 import { PillTabs, tagForTransition, usePulse, withViewTransition } from './motion'
@@ -131,6 +134,43 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
   const [playPulse, pulsePlay] = usePulse()
   const clock = useClock()
   const rowsRef = useRef<HTMLDivElement>(null)
+  const [journey, setJourney] = useState<JourneyData | null>(null)
+  const [achOpen, setAchOpen] = useState(false)
+  const [unlocks, setUnlocks] = useState<AchievementState[]>([])
+  const [levelUp, setLevelUp] = useState<number | null>(null)
+  const levelRef = useRef<number | null>(null)
+
+  // Nível e conquistas: carrega ao abrir e a cada conquista nova (que aparece num aviso no alto).
+  const loadJourney = useCallback(
+    () =>
+      window.api.getJourney().then((d) => {
+        if (levelRef.current !== null && d.level > levelRef.current) setLevelUp(d.level)
+        levelRef.current = d.level
+        setJourney(d)
+      }),
+    []
+  )
+  useEffect(() => void loadJourney(), [loadJourney])
+  useEffect(
+    () =>
+      window.api.onAchievements((list) => {
+        setUnlocks((q) => [...q, ...list])
+        void loadJourney()
+      }),
+    [loadJourney]
+  )
+  const nextUnlock = useCallback(() => {
+    setUnlocks((q) => {
+      const rest = q.slice(1)
+      if (!rest.length) setLevelUp(null)
+      return rest
+    })
+  }, [])
+  const openAch = (): void => {
+    if (!journey) return
+    void loadJourney()
+    setAchOpen(true)
+  }
 
   const rows = useMemo<Row[]>(() => {
     const list = games.filter((g) => !g.hidden && (platform === 'all' || g.platform === platform))
@@ -156,6 +196,10 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
   const row = rows[Math.min(rowIdx, rows.length - 1)]
   const col = Math.min(cols[rowIdx] ?? 0, (row?.games.length ?? 1) - 1)
   const game = row?.games[col] ?? null
+  const gameAch = useMemo(
+    () => (journey && game ? journey.achievements.filter((a) => a.gameId === game.id && a.unlockedAt) : []),
+    [journey, game]
+  )
 
   // Mantém a linha em foco à vista.
   useEffect(() => {
@@ -242,9 +286,10 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
       prevTab: () => !details && cyclePlatform(-1),
       nextTab: () => !details && cyclePlatform(1),
       start: onExit,
-      select: onExit
+      select: onExit,
+      extra: () => !details && openAch()
     },
-    true
+    !achOpen
   )
 
   const isRunning = game ? running.has(game.id) : false
@@ -268,6 +313,20 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
           items={PLATFORM_TABS.map((p) => ({ id: p.id, label: p.id === 'all' ? 'Todos' : p.label.replace('Nintendo ', '').replace('Game Boy Advance', 'GBA') }))}
         />
         <span className="bp-shoulder">RB</span>
+        {journey && (
+          <button className="bp-level" onClick={openAch} title="Conquistas (X)" aria-label={`Nível ${journey.level}. Abrir conquistas`}>
+            <Ring value={journey.points - journey.levelFrom} max={journey.levelTo - journey.levelFrom} size={44} stroke={4}>
+              <b>{journey.level}</b>
+            </Ring>
+            <span>
+              <b>Nível {journey.level}</b>
+              <small>
+                {journey.achievements.filter((a) => a.unlockedAt).length} de {journey.achievements.length} conquistas
+              </small>
+            </span>
+            <span className="bp-key key-x">X</span>
+          </button>
+        )}
         <span className="bp-clock">{clock}</span>
         <button className="bp-exit" onClick={onExit} title="Sair da tela cheia (Start)" aria-label="Sair da tela cheia">
           ✕
@@ -334,9 +393,24 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
         <Btn k="A">Jogar</Btn>
         <Btn k="Y">Detalhes</Btn>
         <Btn k="B">Voltar</Btn>
+        <Btn k="X">Conquistas</Btn>
         <Btn k="LB">/ RB Plataforma</Btn>
         <Btn k="Start">Sair da tela cheia</Btn>
       </footer>
+
+      {achOpen && journey && (
+        <BigPictureAchievements
+          data={journey}
+          onClose={() => setAchOpen(false)}
+          onExit={onExit}
+          onShowcase={(ids) => {
+            setJourney({ ...journey, showcase: ids })
+            void window.api.setShowcase(ids)
+          }}
+        />
+      )}
+
+      <BpUnlockBanner queue={unlocks} level={levelUp} onDone={nextUnlock} />
 
       {hint && <div className="bp-toast">Pressione Start ou Select para sair da tela cheia</div>}
 
@@ -379,6 +453,17 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   )
                 })}
               </section>
+              {gameAch.length > 0 && (
+                <section className="bp-game-ach" aria-label="Conquistas deste jogo">
+                  {gameAch.map((a) => (
+                    <span key={a.id} className="bp-chip">
+                      <Medal a={a} size={22} />
+                      {a.title}
+                      <small>{TIER_LABELS[a.tier]}</small>
+                    </span>
+                  ))}
+                </section>
+              )}
               {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
               {game.description && <p className="bp-desc">{game.description}</p>}
               <div className="bp-actions">

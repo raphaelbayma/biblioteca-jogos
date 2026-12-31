@@ -18,6 +18,11 @@ export interface PresenceActivity {
   startedAt: number
   largeImage?: string | null
   largeText?: string
+  /** Ícone pequeno no canto da capa (aqui: a medalha da última conquista do RetroAchievements). */
+  smallImage?: string | null
+  smallText?: string
+  /** Até 2 botões com link, visíveis para quem abre o seu perfil (não para você mesmo). */
+  buttons?: { label: string; url: string }[]
 }
 
 function encode(op: number, payload: unknown): Buffer {
@@ -135,9 +140,18 @@ export class DiscordPresence {
       instance: false
     }
     if (a.state) activity.state = a.state.slice(0, 128)
+    const assets: Record<string, string> = {}
     if (a.largeImage && /^https:\/\//.test(a.largeImage)) {
-      activity.assets = { large_image: a.largeImage, large_text: (a.largeText ?? a.details).slice(0, 128) }
+      assets.large_image = a.largeImage
+      assets.large_text = (a.largeText ?? a.details).slice(0, 128)
     }
+    if (a.smallImage && /^https:\/\//.test(a.smallImage)) {
+      assets.small_image = a.smallImage
+      if (a.smallText) assets.small_text = a.smallText.slice(0, 128)
+    }
+    if (Object.keys(assets).length) activity.assets = assets
+    const buttons = (a.buttons ?? []).filter((b) => /^https:\/\//.test(b.url)).slice(0, 2)
+    if (buttons.length) activity.buttons = buttons.map((b) => ({ label: b.label.slice(0, 32), url: b.url.slice(0, 512) }))
     this.socket.write(encode(OP_FRAME, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: randomUUID() }))
     return true
   }

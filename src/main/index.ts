@@ -70,20 +70,65 @@ function discordClientId(): string | null {
   return id && /^\d{15,25}$/.test(id) ? id : null
 }
 
-function showPresence(gameId: number): void {
+/**
+ * Jogo mostrado no Discord. Guarda o início (para o "jogando há…" não zerar a cada atualização) e,
+ * nos jogos de GBA/DS reconhecidos, o progresso do RetroAchievements, conferido a cada 3 minutos.
+ */
+interface PresenceRa {
+  earned: number
+  total: number
+  badge: string | null
+  lastTitle: string | null
+  url: string
+}
+let presence: { gameId: number; startedAt: number; ra: PresenceRa | null; timer: NodeJS.Timeout | null } | null = null
+const RA_PRESENCE_POLL_MS = 3 * 60 * 1000
+
+function stopPresence(): void {
+  if (presence?.timer) clearTimeout(presence.timer)
+  presence = null
+}
+
+type PresenceGame = { title: string; platform: PlatformId; cover_remote: string | null; source_path: string; raw_name: string }
+
+function showPresence(gameId: number, refreshRa = true): void {
   const clientId = discordClientId()
   if (!clientId) return
-  const g = db.prepare('SELECT title, platform, cover_remote FROM games WHERE id = ? AND hidden = 0').get(gameId) as
-    | { title: string; platform: PlatformId; cover_remote: string | null }
+  const g = db.prepare('SELECT title, platform, cover_remote, source_path, raw_name FROM games WHERE id = ? AND hidden = 0').get(gameId) as
+    | PresenceGame
     | undefined
   if (!g) return
+  if (presence?.gameId !== gameId) {
+    stopPresence()
+    presence = { gameId, startedAt: Date.now(), ra: null, timer: null }
+  }
+  const showRa = getPref(db, 'discord.ra') !== '0'
+  const r = showRa ? presence.ra : null
   void discord.set(clientId, {
     details: g.title,
-    state: PLATFORM_LABELS[g.platform],
-    startedAt: Date.now(),
+    state: r ? `${PLATFORM_LABELS[g.platform]} · 🏆 ${r.earned} de ${r.total} conquistas` : PLATFORM_LABELS[g.platform],
+    startedAt: presence.startedAt,
     largeImage: g.cover_remote,
-    largeText: g.title
+    largeText: g.title,
+    smallImage: r?.badge ?? null,
+    smallText: r?.lastTitle ? `Última conquista: ${r.lastTitle}` : undefined,
+    buttons: r ? [{ label: 'Conquistas no RetroAchievements', url: r.url }] : undefined
   })
+  if (refreshRa && showRa && (g.platform === 'gba' || g.platform === 'nds')) void refreshPresenceRa(gameId, g, false)
+}
+
+async function refreshPresenceRa(gameId: number, g: PresenceGame, force: boolean): Promise<void> {
+  if (presence?.timer) clearTimeout(presence.timer)
+  if (getPref(db, 'discord.ra') === '0' || !discordClientId()) return
+  const p = await ra.gameProgress({ id: gameId, platform: g.platform, source_path: g.source_path, titles: [g.title, g.raw_name] }, force)
+  if (presence?.gameId !== gameId) return
+  if (p.state !== 'ok' || p.total === 0) return
+  const last = p.achievements.filter((a) => a.earnedAt).sort((a, b) => b.earnedAt!.localeCompare(a.earnedAt!))[0]
+  const changed = presence.ra?.earned !== p.earned
+  presence.ra = { earned: p.earned, total: p.total, badge: last?.badgeUrl || null, lastTitle: last?.title ?? null, url: p.url }
+  if (changed) showPresence(gameId, false)
+  // Enquanto o jogo estiver aberto, confere de novo: o RetroArch envia as conquistas ao site na hora.
+  presence.timer = setTimeout(() => void refreshPresenceRa(gameId, g, true), RA_PRESENCE_POLL_MS)
 }
 
 const ICON = join(__dirname, '../../build/icon.png')
@@ -196,6 +241,7 @@ app.whenReady().then(() => {
       // O RetroArch envia as conquistas ao site na hora; na próxima consulta o painel busca de novo.
       ra.invalidate(gameId)
       checkAchievements(1500)
+      if (presence?.gameId === gameId) stopPresence()
       const still = launcher.runningIds()
       if (still.length) showPresence(still[0]!)
       else discord.clear()
@@ -339,8 +385,10 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('discord:refresh', () => {
     const running = launcher.runningIds()
-    if (!discordClientId()) discord.disconnect()
-    else if (running.length) showPresence(running[0]!)
+    if (!discordClientId()) {
+      stopPresence()
+      discord.disconnect()
+    } else if (running.length) showPresence(running[0]!)
   })
 
   // Biblioteca

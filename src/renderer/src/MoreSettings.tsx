@@ -73,6 +73,7 @@ export function BackupSettings(): React.JSX.Element {
 
 export function DiscordSettings(): React.JSX.Element {
   const [enabled, setEnabled] = useState(false)
+  const [showRa, setShowRa] = useState(true)
   const [clientId, setClientId] = useState('')
   const [testing, setTesting] = useState(false)
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
@@ -80,6 +81,7 @@ export function DiscordSettings(): React.JSX.Element {
   useEffect(() => {
     void window.api.getPref('discord.enabled').then((v) => setEnabled(v === '1'))
     void window.api.getPref('discord.clientId').then((v) => setClientId(v ?? ''))
+    void window.api.getPref('discord.ra').then((v) => setShowRa(v !== '0'))
   }, [])
 
   const validId = /^\d{15,25}$/.test(clientId.trim())
@@ -143,6 +145,25 @@ export function DiscordSettings(): React.JSX.Element {
           </div>
           {msg && <p className={`small ${msg.error ? 'err' : 'ok'}`}>{msg.text}</p>}
         </fieldset>
+      )}
+      {enabled && (
+        <div className="setting-row">
+          <div>
+            <strong>Mostrar conquistas do RetroAchievements</strong>
+            <p className="small muted">
+              Nos jogos de GBA e DS reconhecidos, o status mostra quantas conquistas você tem, a medalha da última e um botão para a página do jogo
+              no site. Atualiza a cada 3 minutos enquanto você joga.
+            </p>
+          </div>
+          <Toggle
+            label="Mostrar conquistas do RetroAchievements no Discord"
+            checked={showRa}
+            onChange={(v) => {
+              setShowRa(v)
+              void window.api.setPref('discord.ra', v ? '1' : '0').then(() => window.api.refreshDiscord())
+            }}
+          />
+        </div>
       )}
     </>
   )

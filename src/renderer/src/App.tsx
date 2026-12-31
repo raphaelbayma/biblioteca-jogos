@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { cleanCriteria, overallRating, type GamePatch, type GameRecord, type PlatformId, type PrivacyStatus } from '../../shared/types'
+import { cleanCriteria, overallRating, TIER_LABELS, type GamePatch, type GameRecord, type PlatformId, type PrivacyStatus } from '../../shared/types'
 import { BigPicture } from './BigPicture'
 import { DetailPanel } from './DetailPanel'
 import { DiscoverView } from './DiscoverView'
@@ -8,7 +8,7 @@ import { Icon, Menu, SearchExpand, tagForTransition, withViewTransition, type Me
 import { PasswordDialog, UnlockDialog } from './PrivacyDialogs'
 import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
-import { StatsView } from './StatsView'
+import { AchievementsView } from './AchievementsView'
 import { fold } from './format'
 import { useGridWindow } from './useGridWindow'
 import { useFlip } from './useFlip'
@@ -253,6 +253,19 @@ export function App(): React.JSX.Element {
     })
     const offUpdated = window.api.onGameUpdated((id) => void window.api.getGame(id).then(replaceGame))
     const offPrivacy = window.api.onPrivacyChanged((s) => setPrivacy(s))
+    // Conquista nova: aviso com atalho para a aba.
+    const offAch = window.api.onAchievements((list) => {
+      const names = list.map((x) => `${x.title} (${TIER_LABELS[x.tier]})`)
+      flash({
+        text:
+          list.length === 1
+            ? `Conquista desbloqueada: ${names[0]}`
+            : list.length === 2
+              ? `2 conquistas desbloqueadas: ${names.join(' e ')}`
+              : `${list.length} conquistas desbloqueadas`,
+        action: { label: 'Ver', run: () => setView('stats') }
+      })
+    })
     // Saiu da tela cheia por fora (atalho do Windows): fecha o modo tela cheia junto.
     const offFull = window.api.onFullscreen((on) => !on && setBigPicture(false))
     // Abre em tela cheia se a preferência pedir, ou se a janela já estiver em tela cheia (página recarregada).
@@ -264,6 +277,7 @@ export function App(): React.JSX.Element {
       offUpdated()
       offPrivacy()
       offFull()
+      offAch()
     }
   }, [])
 
@@ -452,12 +466,12 @@ export function App(): React.JSX.Element {
         <main className="main">
           <header className="toolbar">
             <div className="title-block">
-              <h1>Estatísticas</h1>
+              <h1>Conquistas</h1>
             </div>
             {gear}
           </header>
           <div className="grid-scroll">
-            <StatsView
+            <AchievementsView
               version={statsVersion}
               onOpenGame={(id) => {
                 setView('library')

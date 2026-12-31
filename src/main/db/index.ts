@@ -122,6 +122,24 @@ const MIGRATIONS: string[] = [
           FROM sessions
          GROUP BY game_id
       ) a ON a.game_id = g.id;
+  `,
+  // 6 — conquistas: quando cada uma foi desbloqueada, e o histórico de status (para saber quando um
+  //     jogo foi zerado e há quanto tempo estava na fila).
+  `
+  CREATE TABLE achievements (
+    id TEXT PRIMARY KEY,
+    unlocked_at TEXT NOT NULL,
+    game_id INTEGER REFERENCES games(id) ON DELETE SET NULL
+  );
+  CREATE TABLE status_events (
+    id INTEGER PRIMARY KEY,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    from_status TEXT,
+    to_status TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX status_events_at ON status_events(at);
+  CREATE INDEX status_events_game ON status_events(game_id, at);
   `
 ]
 

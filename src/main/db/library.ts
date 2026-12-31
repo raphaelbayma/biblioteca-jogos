@@ -221,7 +221,19 @@ export function updateGame(db: DatabaseSync, gameId: number, patch: GamePatch): 
   } else if (patch.rating !== undefined) {
     set('rating = ?', patch.rating === null ? null : Math.min(5, Math.max(0.5, Math.round(patch.rating * 2) / 2)))
   }
-  if (patch.status !== undefined) set('status = ?', patch.status)
+  if (patch.status !== undefined) {
+    set('status = ?', patch.status)
+    // Histórico de status: dá a data em que um jogo foi zerado e há quanto tempo estava na fila.
+    const cur = db.prepare('SELECT status FROM games WHERE id = ?').get(gameId) as { status: string | null } | undefined
+    if (cur && cur.status !== patch.status) {
+      db.prepare('INSERT INTO status_events (game_id, from_status, to_status, at) VALUES (?, ?, ?, ?)').run(
+        gameId,
+        cur.status,
+        patch.status,
+        new Date().toISOString()
+      )
+    }
+  }
   if (patch.notes !== undefined) set('notes = ?', patch.notes?.trim() || null)
   if (patch.title !== undefined) {
     if (patch.title && patch.title.trim()) {

@@ -289,3 +289,82 @@ export interface SyncResult {
   updated: number
   markedMissing: number
 }
+
+/* ---------- Conquistas e metas ---------- */
+
+export type AchievementTier = 'bronze' | 'silver' | 'gold' | 'platinum'
+
+export const TIER_LABELS: Record<AchievementTier, string> = {
+  bronze: 'Bronze',
+  silver: 'Prata',
+  gold: 'Ouro',
+  platinum: 'Platina'
+}
+
+/** Pontos de cada nível de conquista (somam no nível de jogador). */
+export const TIER_POINTS: Record<AchievementTier, number> = { bronze: 15, silver: 30, gold: 90, platinum: 180 }
+
+export type AchievementIcon =
+  | 'start' | 'clock' | 'heart' | 'flag' | 'star' | 'map' | 'moon' | 'retro' | 'archive' | 'fire' | 'trophy' | 'shelf' | 'mask'
+
+export interface AchievementState {
+  id: string
+  title: string
+  description: string
+  tier: AchievementTier
+  icon: AchievementIcon
+  unlockedAt: string | null
+  /** Jogo ligado à conquista (ex.: o da sessão de 6 h), quando houver e puder ser mostrado. */
+  gameId: number | null
+  gameTitle: string | null
+  /** Progresso até desbloquear (só para as bloqueadas que dá para medir). */
+  progress: { current: number; target: number; unit: 'h' | '' } | null
+  /** Complemento do progresso, ex.: o jogo mais perto de chegar lá. */
+  hint: string | null
+}
+
+export interface Goals {
+  /** Jogos zerados no ano (0 = sem meta). */
+  yearTarget: number
+  weeklyHours: number
+  weeklySessions: number
+  /** Teto opcional de horas por semana (aviso gentil). */
+  weeklyCapHours: number | null
+}
+
+export const DEFAULT_GOALS: Goals = { yearTarget: 12, weeklyHours: 8, weeklySessions: 4, weeklyCapHours: null }
+
+export type WeekState = 'active' | 'frozen' | 'missed' | 'pending'
+
+export interface JourneyData {
+  points: number
+  level: number
+  /** Pontos que começaram o nível atual e que levam ao próximo. */
+  levelFrom: number
+  levelTo: number
+  achievements: AchievementState[]
+  showcase: string[]
+  goals: Goals
+  year: {
+    year: number
+    completed: number
+    /** Quantos já deveriam estar zerados, no ritmo da meta, até hoje. */
+    expected: number
+    games: { gameId: number; title: string; at: string }[]
+  }
+  week: {
+    start: string
+    seconds: number
+    sessions: number
+    /** Algum jogo saiu de "Na fila" nesta semana. */
+    backlogMoved: boolean
+  }
+  streak: {
+    current: number
+    best: number
+    /** A pausa do mês (uma semana sem jogar que não quebra a sequência) já foi usada. */
+    freezeUsedThisMonth: boolean
+    /** Últimas 12 semanas, da mais antiga para a atual. */
+    weeks: { start: string; state: WeekState }[]
+  }
+}

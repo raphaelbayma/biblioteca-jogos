@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
+  AchievementState,
   GamePatch,
+  Goals,
+  JourneyData,
   GameRecord,
   KeysInput,
   KeysStatus,
@@ -45,6 +48,10 @@ const api = {
   openFolder: (gameId: number): Promise<void> => ipcRenderer.invoke('game:openFolder', gameId),
 
   getStats: (): Promise<StatsData> => ipcRenderer.invoke('stats:get'),
+  getJourney: (): Promise<JourneyData> => ipcRenderer.invoke('journey:get'),
+  setGoals: (goals: Goals): Promise<JourneyData> => ipcRenderer.invoke('goals:set', goals),
+  setShowcase: (ids: string[]): Promise<void> => ipcRenderer.invoke('showcase:set', ids),
+  onAchievements: (cb: (unlocked: AchievementState[]) => void) => subscribe('achievements:unlocked', cb),
   listSessions: (gameId: number): Promise<SessionRecord[]> => ipcRenderer.invoke('sessions:list', gameId),
   setManualSeconds: (gameId: number, seconds: number): Promise<GameRecord | null> =>
     ipcRenderer.invoke('sessions:setManual', gameId, seconds),

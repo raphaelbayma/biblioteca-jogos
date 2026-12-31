@@ -55,7 +55,7 @@ const NavIcon = {
       <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
     </>
   ),
-  stats: svg(<path d="M5 20V11M12 20V4M19 20v-6" />),
+  stats: svg(<path d="M8 4h8v5a4 4 0 0 1-8 0Zm0 1.5H5.5a2.5 2.5 0 0 0 2.6 3M16 5.5h2.5a2.5 2.5 0 0 1-2.6 3M12 13v3.5M8.5 20h7M9.5 16.5h5" />),
   discover: svg(
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -127,7 +127,7 @@ export function Sidebar({ games, view, platform, collection, privacy, onView, on
         onChange={onView}
         items={[
           { id: 'library', label: <>{NavIcon.library}<span>Biblioteca</span></> },
-          { id: 'stats', label: <>{NavIcon.stats}<span>Estatísticas</span></> },
+          { id: 'stats', label: <>{NavIcon.stats}<span>Conquistas</span></> },
           { id: 'discover', label: <>{NavIcon.discover}<span>Descobrir</span></> }
         ]}
       />

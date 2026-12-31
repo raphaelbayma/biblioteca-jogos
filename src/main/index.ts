@@ -1,7 +1,8 @@
 import { resolve, join, sep } from 'node:path'
+import { evaluate, setShowcase, writeGoals } from './achievements'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, shell } from 'electron'
-import { PLATFORM_LABELS, type GamePatch, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
+import { PLATFORM_LABELS, type GamePatch, type Goals, type KeysInput, type KeysTestResult, type PlatformId } from '../shared/types'
 import { DiscordPresence } from './discord'
 import { Privacy } from './privacy'
 import { SavesService } from './saves'
@@ -84,6 +85,24 @@ function showPresence(gameId: number): void {
 
 const ICON = join(__dirname, '../../build/icon.png')
 
+/**
+ * Confere conquistas pouco depois de algo mudar (fim de sessão, status, nota...). Várias mudanças
+ * seguidas viram uma conferência só. As novas vão para a tela como aviso.
+ */
+let achievementsTimer: NodeJS.Timeout | null = null
+function checkAchievements(delay = 400): void {
+  if (achievementsTimer) clearTimeout(achievementsTimer)
+  achievementsTimer = setTimeout(() => {
+    achievementsTimer = null
+    try {
+      const { unlocked } = evaluate(db, privacy.isLocked())
+      if (unlocked.length) send('achievements:unlocked', unlocked)
+    } catch (err) {
+      console.warn('conquistas:', (err as Error).message)
+    }
+  }, delay)
+}
+
 function send(channel: string, payload: unknown): void {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
@@ -157,6 +176,7 @@ app.whenReady().then(() => {
   db = openDatabase()
   privacy = new Privacy(db)
   closeDanglingSessions(db)
+  checkAchievements(3000)
   keys = loadKeys(db)
 
   metadata = new MetadataService(db, () => keys, (gameId) => send('game:updated', gameId))
@@ -169,6 +189,7 @@ app.whenReady().then(() => {
     },
     onStop: (gameId, seconds) => {
       send('game:status', { gameId, running: false, seconds })
+      checkAchievements(1500)
       const still = launcher.runningIds()
       if (still.length) showPresence(still[0]!)
       else discord.clear()
@@ -324,6 +345,7 @@ app.whenReady().then(() => {
     const report = await scanLibrary(DEFAULT_CONFIG)
     const sync = syncScan(db, report)
     metadata.enqueueMissing()
+    checkAchievements()
     return { report, sync }
   })
 
@@ -339,6 +361,9 @@ app.whenReady().then(() => {
   ipcMain.handle('game:running', () => launcher.runningIds())
   ipcMain.handle('game:update', (_e, gameId: number, patch: GamePatch) => {
     updateGame(db, gameId, patch)
+    if (patch.status !== undefined || patch.ratings !== undefined || patch.rating !== undefined || patch.favorite !== undefined) {
+      checkAchievements()
+    }
     return listGames(db, gameId)[0] ?? null
   })
   ipcMain.handle('game:refetch', (_e, gameId: number, term: string | null) => {
@@ -354,9 +379,24 @@ app.whenReady().then(() => {
 
   // Sessões e estatísticas
   ipcMain.handle('stats:get', () => getStats(db, privacy.isLocked()))
+
+  // Conquistas e metas
+  ipcMain.handle('journey:get', () => {
+    const { data, unlocked } = evaluate(db, privacy.isLocked())
+    if (unlocked.length) send('achievements:unlocked', unlocked)
+    return data
+  })
+  ipcMain.handle('goals:set', (_e, goals: Goals) => {
+    writeGoals(db, goals)
+    const { data, unlocked } = evaluate(db, privacy.isLocked())
+    if (unlocked.length) send('achievements:unlocked', unlocked)
+    return data
+  })
+  ipcMain.handle('showcase:set', (_e, ids: string[]) => setShowcase(db, Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : []))
   ipcMain.handle('sessions:list', (_e, gameId: number) => listSessions(db, gameId))
   ipcMain.handle('sessions:setManual', (_e, gameId: number, seconds: number) => {
     setManualSeconds(db, gameId, Math.max(0, Math.min(seconds, 100_000 * 3600)))
+    checkAchievements()
     return listGames(db, gameId)[0] ?? null
   })
   ipcMain.handle('sessions:delete', (_e, sessionId: number, gameId: number) => {

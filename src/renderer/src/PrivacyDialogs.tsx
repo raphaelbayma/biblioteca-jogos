@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PrivacyStatus } from '../../shared/types'
 import { Icon } from './motion'
 
-function Dialog({
+export function Dialog({
   title,
   onClose,
   children,

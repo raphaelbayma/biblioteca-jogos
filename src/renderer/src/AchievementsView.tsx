@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TIER_LABELS, TIER_POINTS, type AchievementIcon, type AchievementState, type Goals, type JourneyData } from '../../shared/types'
 import { Dialog } from './PrivacyDialogs'
 import { StatsView } from './StatsView'
+import { RaSummarySection } from './RetroAchievements'
 
 interface Props {
   version: number
@@ -391,6 +392,8 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
           )}
         </section>
       </div>
+
+      <RaSummarySection version={version} onOpenGame={onOpenGame} />
 
       {/* Catálogo */}
       <section className="ach-section">

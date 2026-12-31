@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AchievementState,
   EmulatorChoice,
+  RaAccount,
+  RaGameProgress,
+  RaProfile,
+  RaSummary,
   EmulatorInfo,
   GamePatch,
   Goals,
@@ -64,6 +68,11 @@ const api = {
   getEmulators: (): Promise<EmulatorInfo[]> => ipcRenderer.invoke('emulators:info'),
   setEmulator: (platform: 'gba' | 'nds', choice: EmulatorChoice): Promise<void> => ipcRenderer.invoke('emulators:set', platform, choice),
   openRetroArch: (): Promise<void> => ipcRenderer.invoke('retroarch:open'),
+  raAccount: (): Promise<RaAccount> => ipcRenderer.invoke('ra:account'),
+  raConnect: (user: string, key: string): Promise<{ ok: true; value: RaProfile | null } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('ra:connect', user, key),
+  raGame: (gameId: number, force = false): Promise<RaGameProgress> => ipcRenderer.invoke('ra:game', gameId, force),
+  raSummary: (): Promise<RaSummary> => ipcRenderer.invoke('ra:summary'),
   setPref: (key: string, value: string): Promise<void> => ipcRenderer.invoke('prefs:set', key, value),
 
   keysStatus: (): Promise<KeysStatus> => ipcRenderer.invoke('keys:status'),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EmulatorChoice, EmulatorInfo } from '../../shared/types'
+import type { EmulatorChoice, EmulatorInfo, RaAccount, RaProfile } from '../../shared/types'
 import { Toggle } from './controls'
 import { PillTabs } from './motion'
 
@@ -197,7 +197,6 @@ const EMU_PLATFORM: Record<EmulatorInfo['platform'], string> = { gba: 'Game Boy 
 
 export function EmulatorSettings(): React.JSX.Element {
   const [list, setList] = useState<EmulatorInfo[] | null>(null)
-  const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
     void window.api.getEmulators().then(setList)
   }, [])
@@ -241,26 +240,95 @@ export function EmulatorSettings(): React.JSX.Element {
         Os dois emuladores guardam saves separados: trocar de um para o outro não apaga nada, mas o progresso feito num não aparece no outro.
       </p>
 
-      {anyRetroArch && (
-        <>
-          <h3 className="modal-section">RetroAchievements</h3>
-          <ol className="small emu-steps">
-            <li>Crie uma conta gratuita em retroachievements.org.</li>
-            <li>
-              Abra o RetroArch abaixo e vá em <b>Configurações → Usuário → Contas → RetroAchievements</b>. Entre com seu usuário e senha. O RetroArch guarda só um código de acesso, não a senha.
-            </li>
-            <li>Escolha RetroArch acima e jogue pelo app. No começo do jogo aparece quantas conquistas ele tem.</li>
-          </ol>
-          <p className="small muted">No RetroArch, Start + Select no controle (ou F1 no teclado) abre o menu. O modo hardcore está desligado, então save states continuam liberados.</p>
-          <div className="setting-row">
-            <span />
-            <button className="secondary" onClick={() => window.api.openRetroArch().catch((e: Error) => setErr(e.message))}>
-              Abrir o RetroArch
-            </button>
-          </div>
-          {err && <p className="small err">{err}</p>}
-        </>
-      )}
+      {anyRetroArch && <RetroAchievementsSettings />}
+    </>
+  )
+}
+
+const RA_SITE = 'https://retroachievements.org'
+
+function RetroAchievementsSettings(): React.JSX.Element {
+  const [account, setAccount] = useState<RaAccount | null>(null)
+  const [user, setUser] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
+  const [openErr, setOpenErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    void window.api.raAccount().then((a) => {
+      setAccount(a)
+      setUser(a.user ?? '')
+    })
+  }, [])
+
+  const link = (url: string, text: string): React.JSX.Element => (
+    <a href={url} onClick={(e) => (e.preventDefault(), window.api.openExternal(url))}>
+      {text}
+    </a>
+  )
+
+  async function connect(disconnect = false): Promise<void> {
+    setBusy(true)
+    setMsg(null)
+    const r = await window.api.raConnect(user, disconnect ? '' : key)
+    setBusy(false)
+    if (!r.ok) return setMsg({ text: r.error, error: true })
+    setKey('')
+    const p: RaProfile | null = r.value
+    setAccount({ configured: !!p, user: p?.user ?? user })
+    setMsg(p ? { text: `Conectado como ${p.user} · ${(p.softcorePoints + p.points).toLocaleString('pt-BR')} pontos.` } : { text: 'Desconectado. As conquistas deixam de aparecer no app.' })
+  }
+
+  return (
+    <>
+      <h3 className="modal-section">
+        RetroAchievements <span className={account?.configured ? 'pill ok' : 'pill'}>{account?.configured ? 'conectado' : 'não conectado'}</span>
+      </h3>
+      <p className="small muted">
+        São duas ligações com a mesma conta: o <b>RetroArch</b> desbloqueia as conquistas enquanto você joga, e o <b>app</b> lê o seu progresso
+        para mostrar no painel de cada jogo, no modo tela cheia e na aba Conquistas.
+      </p>
+      <ol className="small emu-steps">
+        <li>Crie uma conta gratuita em {link(RA_SITE, 'retroachievements.org')}.</li>
+        <li>
+          <b>No RetroArch:</b> abra pelo botão abaixo e vá em <b>Configurações → Usuário → Contas → RetroAchievements</b>. Entre com seu usuário e
+          senha. O RetroArch guarda só um código de acesso, não a senha.
+        </li>
+        <li>
+          <b>No app:</b> em {link(RA_SITE + '/controlpanel.php', 'Configurações do site')}, na seção <b>Keys</b>, copie a <b>Web API Key</b> e cole
+          aqui com o seu usuário. Ela só permite ler dados, não entra na sua conta.
+        </li>
+      </ol>
+      <div className="ra-form">
+        <input placeholder="Seu usuário" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" spellCheck={false} />
+        <input
+          type="password"
+          placeholder={account?.configured ? '•••••••• (chave salva; cole outra para trocar)' : 'Web API Key'}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
+      {msg && <p className={msg.error ? 'small err' : 'small ok'}>{msg.text}</p>}
+      <div className="row end">
+        <button className="secondary" onClick={() => window.api.openRetroArch().catch((e: Error) => setOpenErr(e.message))}>
+          Abrir o RetroArch
+        </button>
+        {account?.configured && (
+          <button className="secondary" disabled={busy} onClick={() => void connect(true)}>
+            Desconectar
+          </button>
+        )}
+        <button className="primary" disabled={busy || !user.trim() || !key.trim()} onClick={() => void connect()}>
+          {busy ? 'Testando…' : 'Salvar e testar'}
+        </button>
+      </div>
+      {openErr && <p className="small err">{openErr}</p>}
+      <p className="small muted">
+        No RetroArch, Start + Select no controle (ou F1 no teclado) abre o menu; em <b>Menu rápido → Conquistas</b> fica a lista do jogo aberto.
+        O modo hardcore está desligado, então save states continuam liberados.
+      </p>
     </>
   )
 }

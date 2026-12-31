@@ -1338,7 +1338,18 @@ html.vt-panel::view-transition-new(root) { animation: none; }
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
   animation: modal-in 280ms var(--ease-out);
 }
-.bp-details-body { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+/* A área de texto rola dentro da janela (antes ela crescia e empurrava Jogar/Voltar para fora). Os botões
+   ficam presos embaixo, com espaço próprio para a sombra do Jogar não ser cortada pela borda da rolagem.
+   A margem negativa deixa a área avançar 26px no respiro de baixo da janela (36px). */
+.bp-details-body { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 0 14px; margin: 0 -14px -26px; max-height: calc(80vh - 46px); scrollbar-width: none; }
+.bp-details-body > .bp-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding: 18px 0 26px;
+  background: linear-gradient(to bottom, rgb(20 26 33 / 0), rgb(20 26 33) 18px);
+}
 .bp-details-body h2 { margin: 0; font-size: 38px; line-height: 1.1; }
 .bp-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 6px 0 0; }
 .bp-stats div { background: rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 12px 16px; }
@@ -1694,3 +1705,71 @@ html.vt-panel::view-transition-new(root) { animation: none; }
 /* Configurações: emulador de cada plataforma */
 .emu-choice { flex-shrink: 0; }
 .emu-steps { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; line-height: 1.5; }
+
+/* ---------- RetroAchievements ---------- */
+.ra-form { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; margin-top: 10px; }
+.ra-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ra-head-actions { display: inline-flex; gap: 12px; font-size: 12px; }
+.ra-head-actions a { color: var(--accent); text-decoration: none; }
+.ra-head-actions a:hover { text-decoration: underline; }
+.ra-link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+.ra-link:disabled { color: var(--muted); cursor: default; }
+.ra-progress { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ra-pct { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ra-award {
+  align-self: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--pill);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.ra-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.ra-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: default;
+  transition: transform 140ms var(--ease-out), box-shadow 140ms;
+}
+button.ra-badge { cursor: pointer; }
+.ra-badge img { width: 100%; height: 100%; display: block; object-fit: cover; }
+/* Bloqueada: a mesma medalha, apagada (em vez de baixar uma segunda imagem). */
+.ra-badge:not(.earned) img { filter: grayscale(1) brightness(0.55); opacity: 0.7; }
+.ra-badge.hardcore { box-shadow: 0 0 0 2px #f5c542; }
+button.ra-badge:hover { transform: translateY(-2px); }
+.ra-badge.selected { box-shadow: 0 0 0 2px var(--accent); transform: translateY(-2px); }
+.ra-badge-fallback { font-size: 12px; font-weight: 700; color: var(--muted); }
+.ra-detail { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); margin-top: 4px; }
+.ra-detail p { margin: 4px 0 0; }
+.ra-hash { font-family: ui-monospace, Consolas, monospace; font-size: 11px; word-break: break-all; }
+.ra-skeleton { height: 64px; border-radius: 12px; background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface) 50%, var(--surface-2) 100%); background-size: 200% 100%; animation: ra-shimmer 1.2s linear infinite; }
+@keyframes ra-shimmer { to { background-position: -200% 0; } }
+
+.ra-summary { margin-top: 4px; }
+.ra-profile { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.ra-profile img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
+.ra-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 22px; }
+.ra-game-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ra-game-line .ach-game { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Modo tela cheia */
+.bp-ra { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.05); }
+.bp-ra-head { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--muted); }
+.bp-ra-head b { color: var(--text); font-size: 16px; }
+.bp-ra-pct { margin-left: auto; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.bp-ra .ach-bar.thin { height: 6px; margin: 2px 0 4px; }
+.bp-ra-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bp-ra-more { font-size: 14px; font-weight: 700; color: var(--muted); padding: 0 6px; }
+.bp-ra-note { margin: 0; font-size: 14px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ra-skeleton { animation: none; }
+  .ra-badge { transition: none; }
+}

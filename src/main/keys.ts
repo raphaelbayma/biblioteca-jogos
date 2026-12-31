@@ -10,7 +10,8 @@ import type { MetadataKeys } from './metadata'
 const NAMES = {
   steamGridDb: 'key.steamgriddb',
   igdbClientId: 'key.igdb.client_id',
-  igdbClientSecret: 'key.igdb.client_secret'
+  igdbClientSecret: 'key.igdb.client_secret',
+  retroAchievements: 'key.retroachievements'
 } as const
 
 function read(db: DatabaseSync, name: string): string | null {
@@ -51,4 +52,13 @@ export function saveKeys(db: DatabaseSync, input: KeysInput): void {
 
 export function keysStatus(keys: MetadataKeys): KeysStatus {
   return { steamGridDb: !!keys.steamGridDb, igdb: !!keys.igdb }
+}
+
+/** Chave da Web API do RetroAchievements (lê o perfil e o progresso; não serve para entrar na conta). */
+export function loadRaKey(db: DatabaseSync): string | null {
+  return read(db, NAMES.retroAchievements)
+}
+
+export function saveRaKey(db: DatabaseSync, value: string): void {
+  write(db, NAMES.retroAchievements, value)
 }

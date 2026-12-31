@@ -382,3 +382,72 @@ export interface EmulatorInfo {
   retroarchFound: boolean
   choice: EmulatorChoice
 }
+
+// ---------- RetroAchievements ----------
+
+export interface RaAchievement {
+  id: number
+  title: string
+  description: string
+  points: number
+  /** Imagem da medalha (colorida; a versão bloqueada é feita com filtro no CSS). */
+  badgeUrl: string
+  /** ISO 8601 (UTC) de quando foi ganha, ou null se ainda não foi. */
+  earnedAt: string | null
+  hardcore: boolean
+  /** progression, win_condition, missable ou null. */
+  type: string | null
+  /** Quantos jogadores já ganharam (para mostrar a raridade). */
+  numAwarded: number
+}
+
+export type RaGameProgress =
+  | { state: 'unconfigured' }
+  | { state: 'unsupported' }
+  /** A versão da ROM não é reconhecida pelo RetroAchievements (hash diferente). */
+  | { state: 'unknown-rom'; hash: string }
+  | { state: 'error'; message: string }
+  | {
+      state: 'ok'
+      raGameId: number
+      title: string
+      total: number
+      earned: number
+      points: number
+      earnedPoints: number
+      /** beaten-softcore, beaten-hardcore, completed, mastered ou null. */
+      award: string | null
+      /** Jogadores distintos, para calcular a raridade de cada conquista. */
+      players: number
+      url: string
+      achievements: RaAchievement[]
+    }
+
+export interface RaAccount {
+  configured: boolean
+  user: string | null
+}
+
+export interface RaProfile {
+  user: string
+  points: number
+  softcorePoints: number
+  avatarUrl: string | null
+}
+
+export interface RaSummaryGame {
+  gameId: number
+  raGameId: number
+  title: string
+  earned: number
+  total: number
+  award: string | null
+  lastEarnedAt: string | null
+}
+
+export interface RaSummary {
+  configured: boolean
+  profile: RaProfile | null
+  games: RaSummaryGame[]
+  error: string | null
+}

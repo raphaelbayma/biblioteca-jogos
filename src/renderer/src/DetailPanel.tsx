@@ -5,6 +5,7 @@ import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
 import { Icon, PillTabs, SwapIcon, usePulse } from './motion'
 import { SavesSection } from './SavesSection'
 import { SessionHistory } from './SessionHistory'
+import { RetroAchievementsSection } from './RetroAchievements'
 import { fmtRating, StarRating, Stars } from './StarRating'
 
 interface Props {
@@ -187,6 +188,8 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
             </datalist>
           </div>
         </section>
+
+        <RetroAchievementsSection game={game} running={running} />
 
         <SessionHistory game={game} onChanged={onReplace} />
 

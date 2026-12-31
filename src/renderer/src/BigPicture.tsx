@@ -17,6 +17,7 @@ import { PLATFORM_TABS } from './Sidebar'
 import { useNavigation } from './useNavigation'
 import { fmtRating, Stars } from './StarRating'
 import { useFlip } from './useFlip'
+import { RA_AWARD, RaBadge, useRaProgress } from './RetroAchievements'
 
 /** Cartões desenhados antes e depois da posição atual de cada fileira (a faixa pode ter milhares de jogos). */
 const BP_BEHIND = 3
@@ -200,6 +201,14 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
     () => (journey && game ? journey.achievements.filter((a) => a.gameId === game.id && a.unlockedAt) : []),
     [journey, game]
   )
+  // Conquistas do RetroAchievements: só busca com os detalhes abertos.
+  const [ra] = useRaProgress(details ? game : null, game ? running.has(game.id) : false)
+  const raBadges = useMemo(() => {
+    if (ra?.state !== 'ok') return []
+    // Ganhas primeiro (as mais recentes antes), depois as bloqueadas na ordem do jogo.
+    const got = ra.achievements.filter((a) => a.earnedAt).sort((a, b) => b.earnedAt!.localeCompare(a.earnedAt!))
+    return [...got, ...ra.achievements.filter((a) => !a.earnedAt)]
+  }, [ra])
 
   // Mantém a linha em foco à vista.
   useEffect(() => {
@@ -464,6 +473,28 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   ))}
                 </section>
               )}
+              {ra?.state === 'ok' && ra.total > 0 && (
+                <section className="bp-ra" aria-label="RetroAchievements">
+                  <div className="bp-ra-head">
+                    <b>RetroAchievements</b>
+                    <span>
+                      {ra.earned} de {ra.total} · {ra.earnedPoints} de {ra.points} pontos
+                    </span>
+                    {ra.award && <span className="bp-chip">{RA_AWARD[ra.award] ?? ra.award}</span>}
+                    <span className="bp-ra-pct">{Math.round((ra.earned / ra.total) * 100)}%</span>
+                  </div>
+                  <div className="ach-bar thin">
+                    <span style={{ width: `${(ra.earned / ra.total) * 100}%` }} />
+                  </div>
+                  <div className="bp-ra-badges">
+                    {raBadges.slice(0, 12).map((a) => (
+                      <RaBadge key={a.id} a={a} size={40} />
+                    ))}
+                    {raBadges.length > 12 && <span className="bp-ra-more">+{raBadges.length - 12}</span>}
+                  </div>
+                </section>
+              )}
+              {ra?.state === 'unknown-rom' && <p className="bp-ra-note">Esta versão da ROM não tem conquistas no RetroAchievements.</p>}
               {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
               {game.description && <p className="bp-desc">{game.description}</p>}
               <div className="bp-actions">

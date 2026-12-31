@@ -218,9 +218,11 @@ export class GameLauncher {
     if (!(await exists(game.source_path))) throw new Error(`ROM de ${game.title} não encontrada.`)
     let emulator: string
     let args: string[]
-    if (getPref(this.db, `emulator.${game.platform}`) === 'retroarch') {
-      const ra = await resolveRetroArch(game.platform)
-      if (!ra) throw new Error(`RetroArch ou o núcleo de ${game.platform.toUpperCase()} não encontrado em ${RETROARCH.dir}.`)
+    const explicit = getPref(this.db, `emulator.${game.platform}`)
+    // O RetroArch é o padrão; sem ele instalado (e sem escolha explícita), abre no emulador próprio.
+    const ra = explicit === 'native' ? null : await resolveRetroArch(game.platform)
+    if (explicit === 'retroarch' && !ra) throw new Error(`RetroArch ou o núcleo de ${game.platform.toUpperCase()} não encontrado em ${RETROARCH.dir}.`)
+    if (ra) {
       emulator = ra.exe
       args = ['-L', ra.core, game.source_path]
     } else {

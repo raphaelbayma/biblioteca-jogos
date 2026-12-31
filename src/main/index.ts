@@ -20,6 +20,7 @@ import { HttpError } from './metadata/http'
 import { igdbTest } from './metadata/igdb'
 import { sgdbTest } from './metadata/steamgriddb'
 import { scanLibrary } from './scanner'
+import { RetroAchievements } from './retroachievements'
 
 // Mesmo diretório de dados do script `npm run scan`.
 app.setPath('userData', dataDir())
@@ -52,6 +53,7 @@ let keys: MetadataKeys = { steamGridDb: null, igdb: null }
 let win: BrowserWindow | null = null
 let saves: SavesService
 let privacy: Privacy
+let ra: RetroAchievements
 let lockTimer: NodeJS.Timeout | null = null
 const AUTO_LOCK_MS = 10 * 60 * 1000
 
@@ -179,6 +181,7 @@ app.whenReady().then(() => {
   closeDanglingSessions(db)
   checkAchievements(3000)
   keys = loadKeys(db)
+  ra = new RetroAchievements(db)
 
   metadata = new MetadataService(db, () => keys, (gameId) => send('game:updated', gameId))
 
@@ -190,6 +193,8 @@ app.whenReady().then(() => {
     },
     onStop: (gameId, seconds) => {
       send('game:status', { gameId, running: false, seconds })
+      // O RetroArch envia as conquistas ao site na hora; na próxima consulta o painel busca de novo.
+      ra.invalidate(gameId)
       checkAchievements(1500)
       const still = launcher.runningIds()
       if (still.length) showPresence(still[0]!)
@@ -418,7 +423,7 @@ app.whenReady().then(() => {
         nativeName: names[p],
         nativeFound: !!(await resolveEmulator(DEFAULT_CONFIG, p)),
         retroarchFound: !!(await resolveRetroArch(p)),
-        choice: (getPref(db, `emulator.${p}`) === 'retroarch' ? 'retroarch' : 'native') as EmulatorChoice
+        choice: (getPref(db, `emulator.${p}`) === 'native' ? 'native' : 'retroarch') as EmulatorChoice
       }))
     )
   })
@@ -431,6 +436,16 @@ app.whenReady().then(() => {
     if (!ra) throw new Error(`RetroArch não encontrado em ${RETROARCH.dir}.`)
     spawn(ra.exe, [], { cwd: RETROARCH.dir, detached: true, stdio: 'ignore' }).unref()
   })
+
+  // RetroAchievements: o app só lê o progresso (quem desbloqueia é o RetroArch, com a conta dele).
+  const raRef = (g: { id: number; platform: string; sourcePath: string }) => ({ id: g.id, platform: g.platform, source_path: g.sourcePath })
+  ipcMain.handle('ra:account', () => ra.account())
+  ipcMain.handle('ra:connect', (_e, user: string, key: string) => wrap(() => ra.connect(String(user ?? ''), String(key ?? ''))))
+  ipcMain.handle('ra:game', async (_e, gameId: number, force: boolean) => {
+    const g = visible(listGames(db, gameId))[0]
+    return g ? ra.gameProgress(raRef(g), !!force) : { state: 'error', message: 'Jogo não encontrado.' }
+  })
+  ipcMain.handle('ra:summary', () => ra.summary(visible(listGames(db)).map(raRef)))
 
   // Chaves das APIs
   ipcMain.handle('keys:status', () => keysStatus(keys))

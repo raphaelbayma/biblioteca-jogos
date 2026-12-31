@@ -108,3 +108,7 @@ src/
 - **Uma pasta raiz por vez:** a pasta é `C:\Games`, definida em `config.ts`.
 - **Saves separados por emulador:** o que você joga no RetroArch não aparece no mGBA ou no melonDS, e o contrário também.
 - **Não baixa jogos:** o app só organiza o que já está na pasta.
+
+## Licença
+
+[MIT](LICENSE): pode usar, copiar, modificar e distribuir, inclusive em projetos comerciais, desde que o aviso de copyright e a licença acompanhem as cópias. O software é oferecido sem garantia.

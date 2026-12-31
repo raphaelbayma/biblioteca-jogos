@@ -3,6 +3,7 @@
   "productName": "Biblioteca de Jogos",
   "version": "0.1.0",
   "description": "Biblioteca local de jogos (PC, GBA, NDS, Switch) no estilo Steam, baseada em C:\\Games",
+  "license": "MIT",
   "private": true,
   "main": "out/main/index.js",
   "type": "commonjs",

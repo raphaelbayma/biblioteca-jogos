@@ -191,7 +191,7 @@ export function SettingsModal({ initialTab, privacy, onPrivacy, onClose }: Props
           onChange={setTab}
           items={[
             { id: 'aparencia', label: 'Aparência' },
-            { id: 'capas', label: 'Capas' },
+            { id: 'capas', label: 'Contas' },
             { id: 'emuladores', label: 'Emuladores' },
             { id: 'saves', label: 'Saves' },
             { id: 'privacidade', label: 'Privacidade' },
@@ -206,16 +206,16 @@ export function SettingsModal({ initialTab, privacy, onPrivacy, onClose }: Props
               <BigPictureSettings />
             </>
           )}
-          {tab === 'capas' && <KeysSettings />}
-          {tab === 'emuladores' && <EmulatorSettings />}
-          {tab === 'saves' && <BackupSettings />}
-          {tab === 'privacidade' && <PrivacySettings privacy={privacy} onPrivacy={onPrivacy} />}
-          {tab === 'integracoes' && (
+          {tab === 'capas' && (
             <>
-              <DiscordSettings />
+              <KeysSettings />
               <SuggestionSettings />
             </>
           )}
+          {tab === 'emuladores' && <EmulatorSettings />}
+          {tab === 'saves' && <BackupSettings />}
+          {tab === 'privacidade' && <PrivacySettings privacy={privacy} onPrivacy={onPrivacy} />}
+          {tab === 'integracoes' && <DiscordSettings />}
         </div>
       </div>
     </div>

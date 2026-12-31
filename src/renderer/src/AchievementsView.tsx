@@ -182,6 +182,8 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
     .filter((a) => !a.unlockedAt && a.progress && a.progress.current > 0)
     .sort((a, b) => b.progress!.current / b.progress!.target - a.progress!.current / a.progress!.target)
     .slice(0, 4)
+  // A próxima conquista: a bloqueada mais perto de sair (ou a primeira bloqueada).
+  const next = almost[0] ?? data.achievements.find((a) => !a.unlockedAt) ?? null
   const showcase = data.showcase.map((id) => byId.get(id)).filter((a): a is AchievementState => !!a)
   const catalog = data.achievements
     .filter((a) => (filter === 'all' ? true : filter === 'unlocked' ? !!a.unlockedAt : !a.unlockedAt))
@@ -209,48 +211,60 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
 
   return (
     <div className="ach-view">
-      {/* Resumo: nível, meta do ano, semana e sequência */}
-      <div className="ach-top">
-        <section className="card-box ach-level">
-          <h3>Nível de jogador</h3>
-          <div className="ach-level-row">
-            <span className="ach-level-num">{data.level}</span>
-            <div className="ach-level-info">
-              <div className="ach-bar" role="progressbar" aria-valuemin={data.levelFrom} aria-valuemax={data.levelTo} aria-valuenow={data.points}>
-                <span style={{ width: `${Math.round(levelPct * 100)}%` }} />
-              </div>
-              <p className="muted small">
-                {data.points} pontos · faltam {data.levelTo - data.points} para o nível {data.level + 1}
-              </p>
-              <p className="muted small">
-                {unlocked.length} de {data.achievements.length} conquistas
-              </p>
+      {/* Destaque: o nível e a próxima conquista. O resto vem abaixo, menor. */}
+      <section className="ach-hero" aria-labelledby="ach-hero-title">
+        <div className="ach-hero-level">
+          <span className="ach-level-num" aria-hidden="true">{data.level}</span>
+          <div className="ach-level-info">
+            <h2 id="ach-hero-title">Nível {data.level}</h2>
+            <div className="ach-bar" role="progressbar" aria-label="Progresso até o próximo nível" aria-valuemin={data.levelFrom} aria-valuemax={data.levelTo} aria-valuenow={data.points}>
+              <span style={{ width: `${Math.round(levelPct * 100)}%` }} />
+            </div>
+            <p className="muted small">
+              {data.points} pontos · faltam {data.levelTo - data.points} para o nível {data.level + 1} · {unlocked.length} de {data.achievements.length} conquistas
+            </p>
+          </div>
+        </div>
+        {next && (
+          <div className="ach-hero-next">
+            <Medal a={next} size={56} />
+            <div>
+              <span className="ach-eyebrow">Próxima conquista</span>
+              <b>{next.title}</b>
+              <small className="muted">
+                {next.progress ? `${fmtNum(next.progress.current, next.progress.unit)} de ${fmtNum(next.progress.target, next.progress.unit)} · ${remaining(next)}` : next.description}
+              </small>
             </div>
           </div>
-        </section>
+        )}
+      </section>
 
-        <section className="card-box ach-year">
+      {/* Metas numa faixa só: ano, semana e sequência. */}
+      <section className="ach-strip" aria-label="Metas">
+        <div className="ach-strip-item">
           <div className="ach-box-head">
-            <h3>Meta de {year.year}</h3>
+            <h2>Meta de {year.year}</h2>
             <button className="more-btn" onClick={() => setEditingGoals(true)}>
               Editar metas
             </button>
           </div>
           {goals.yearTarget > 0 ? (
             <div className="ach-year-row">
-              <Ring value={year.completed} max={goals.yearTarget} size={92} stroke={9}>
+              <Ring value={year.completed} max={goals.yearTarget} size={64} stroke={7}>
                 <b>{year.completed}</b>
-                <small>de {goals.yearTarget}</small>
               </Ring>
               <div>
                 <p className="ach-strong">
+                  {year.completed} de {goals.yearTarget} jogos terminados
+                </p>
+                <p className="muted small">
                   {year.completed >= goals.yearTarget
                     ? 'Meta cumprida!'
-                    : yearDiff >= 0
-                      ? yearDiff > 0
-                        ? `${yearDiff} à frente do ritmo`
-                        : 'No ritmo'
-                      : `${-yearDiff} ${-yearDiff === 1 ? 'jogo' : 'jogos'} atrás do ritmo`}
+                    : yearDiff > 0
+                      ? `${yearDiff} à frente do esperado até hoje`
+                      : yearDiff === 0
+                        ? 'Dentro do esperado até hoje'
+                        : `${-yearDiff} ${-yearDiff === 1 ? 'jogo' : 'jogos'} atrás do esperado até hoje`}
                 </p>
                 <p className="muted small">
                   {year.games.length
@@ -262,49 +276,34 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
           ) : (
             <p className="muted small">Sem meta para o ano.</p>
           )}
-        </section>
+        </div>
 
-        <section className="card-box ach-week">
-          <h3>Esta semana</h3>
-          <div className="ach-rings">
-            <div>
-              <Ring value={weekHours} max={goals.weeklyHours || 1}>
-                <b>{fmtNum(weekHours, 'h').replace(' h', '')}</b>
-              </Ring>
-              <span>
-                horas
-                <small>meta {goals.weeklyHours} h</small>
-              </span>
-            </div>
-            <div>
-              <Ring value={week.sessions} max={goals.weeklySessions || 1}>
-                <b>{week.sessions}</b>
-              </Ring>
-              <span>
-                sessões
-                <small>meta {goals.weeklySessions}</small>
-              </span>
-            </div>
-            <div>
-              <Ring value={week.backlogMoved ? 1 : 0} max={1}>
-                <b>{week.backlogMoved ? '✓' : '—'}</b>
-              </Ring>
-              <span>
-                da fila
-                <small>tirar 1 jogo</small>
-              </span>
-            </div>
-          </div>
+        <div className="ach-strip-item">
+          <h2>Esta semana</h2>
+          <ul className="ach-week-list">
+            <li>
+              <span className="ach-week-bar"><span style={{ width: `${Math.min(100, (weekHours / (goals.weeklyHours || 1)) * 100)}%` }} /></span>
+              <b>{fmtNum(weekHours, 'h')}</b> <span className="muted">de {goals.weeklyHours} h jogadas</span>
+            </li>
+            <li>
+              <span className="ach-week-bar"><span style={{ width: `${Math.min(100, (week.sessions / (goals.weeklySessions || 1)) * 100)}%` }} /></span>
+              <b>{week.sessions}</b> <span className="muted">de {goals.weeklySessions} sessões</span>
+            </li>
+            <li>
+              <span className={`ach-week-check${week.backlogMoved ? ' done' : ''}`} aria-hidden="true">{week.backlogMoved ? '✓' : ''}</span>
+              {week.backlogMoved ? 'Você tirou um jogo da fila esta semana' : <span className="muted">Tirar 1 jogo da fila esta semana</span>}
+            </li>
+          </ul>
           {overCap && <p className="ach-cap-note">Você passou de {goals.weeklyCapHours} h nesta semana. Que tal uma pausa?</p>}
-        </section>
+        </div>
 
-        <section className="card-box ach-streak">
-          <h3>Semanas ativas</h3>
+        <div className="ach-strip-item">
+          <h2>Semanas ativas</h2>
           <div className="ach-streak-row">
             <span className="ach-streak-num">{streak.current}</span>
             <div>
-              <p className="ach-strong">{streak.current === 1 ? 'semana seguida' : 'semanas seguidas'}</p>
-              <p className="muted small">Melhor: {streak.best} · pausa do mês {streak.freezeUsedThisMonth ? 'usada' : 'disponível'}</p>
+              <p className="ach-strong">{streak.current === 1 ? 'semana seguida jogando' : 'semanas seguidas jogando'}</p>
+              <p className="muted small">Melhor sequência: {streak.best}</p>
             </div>
           </div>
           <ol className="ach-weeks" aria-label="Últimas 12 semanas">
@@ -312,41 +311,44 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
               <li
                 key={w.start}
                 className={`wk-${w.state}`}
-                title={`${fmtDate(w.start)}: ${{ active: 'ativa', frozen: 'pausada', missed: 'sem jogar', pending: 'em andamento' }[w.state]}`}
+                title={`${fmtDate(w.start)}: ${{ active: 'ativa', frozen: 'folga usada', missed: 'sem jogar', pending: 'em andamento' }[w.state]}`}
               />
             ))}
           </ol>
-        </section>
-      </div>
-
-      {/* Vitrine */}
-      <section className="ach-section">
-        <div className="ach-box-head">
-          <h3>Vitrine</h3>
-          <button className="more-btn" onClick={() => setEditingShowcase((v) => !v)}>
-            {editingShowcase ? 'Concluir' : 'Editar vitrine'}
-          </button>
-        </div>
-        {showcase.length ? (
-          <ul className="ach-showcase">
-            {showcase.map((a) => (
-              <li key={a.id}>
-                <Medal a={a} size={64} />
-                <b>{a.title}</b>
-                <small>{TIER_LABELS[a.tier]}</small>
-              </li>
-            ))}
-          </ul>
-        ) : (
           <p className="muted small">
-            {editingShowcase ? 'Toque em "Fixar" nas conquistas desbloqueadas abaixo (até 6).' : 'Escolha até 6 conquistas desbloqueadas para destacar aqui.'}
+            Folga do mês: {streak.freezeUsedThisMonth ? 'já usada' : 'disponível'} (1 semana sem jogar por mês não quebra a sequência)
           </p>
-        )}
+        </div>
       </section>
+
+      {/* Vitrine: só aparece quando há algo fixado (ou durante a edição). */}
+      {(showcase.length > 0 || editingShowcase) && (
+        <section className="ach-section">
+          <div className="ach-box-head">
+            <h2>Vitrine</h2>
+            <button className="more-btn" onClick={() => setEditingShowcase((v) => !v)}>
+              {editingShowcase ? 'Concluir' : 'Editar vitrine'}
+            </button>
+          </div>
+          {showcase.length ? (
+            <ul className="ach-showcase">
+              {showcase.map((a) => (
+                <li key={a.id}>
+                  <Medal a={a} size={64} />
+                  <b>{a.title}</b>
+                  <small>{TIER_LABELS[a.tier]}</small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">Clique em "Fixar" nas conquistas desbloqueadas abaixo (até 6).</p>
+          )}
+        </section>
+      )}
 
       <div className="ach-cols">
         <section className="ach-section">
-          <h3>Quase lá</h3>
+          <h2>Quase lá</h2>
           {almost.length ? (
             <ul className="ach-list">
               {almost.map((a) => (
@@ -371,7 +373,7 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
         </section>
 
         <section className="ach-section">
-          <h3>Recentes</h3>
+          <h2>Recentes</h2>
           {recent.length ? (
             <ul className="ach-list">
               {recent.map((a) => (
@@ -398,9 +400,14 @@ export function AchievementsView({ version, onOpenGame }: Props): React.JSX.Elem
       {/* Catálogo */}
       <section className="ach-section">
         <div className="ach-box-head">
-          <h3>
+          <h2>
             Todas as conquistas <span className="muted">· {unlocked.length} de {data.achievements.length}</span>
-          </h3>
+          </h2>
+          {!editingShowcase && showcase.length === 0 && unlocked.length > 0 && (
+            <button className="more-btn" onClick={() => setEditingShowcase(true)}>
+              Montar vitrine
+            </button>
+          )}
           <div className="ach-filter" role="group" aria-label="Filtrar conquistas">
             {(['all', 'unlocked', 'locked'] as const).map((f) => (
               <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>

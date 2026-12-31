@@ -57,6 +57,55 @@ function luminance(hex: string): number {
   return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!
 }
 
+function contrast(a: string, b: string): number {
+  const la = luminance(a)
+  const lb = luminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+function rgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const x = rgb(a)
+  const y = rgb(b)
+  return '#' + x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Variante da cor de destaque para TEXTO: aproxima do branco (tema escuro) ou do preto
+ * (tema claro) até passar de 4,5:1 contra todos os fundos onde aparece texto.
+ */
+function readableOn(accent: string, backgrounds: string[], toward: string): string {
+  for (let t = 0; t <= 1.0001; t += 0.04) {
+    const c = mixHex(accent, toward, t)
+    if (backgrounds.every((bg) => contrast(c, bg) >= 4.5)) return c
+  }
+  return toward
+}
+
+function hue(hex: string): number | null {
+  const [r, g, b] = rgb(hex).map((v) => v / 255) as [number, number, number]
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  if (max - min < 0.12) return null // quase cinza: sem tom definido
+  let h: number
+  if (max === r) h = ((g - b) / (max - min)) % 6
+  else if (max === g) h = (b - r) / (max - min) + 2
+  else h = (r - g) / (max - min) + 4
+  return (h * 60 + 360) % 360
+}
+
+/** "Jogando agora" é verde, a menos que o destaque já seja verde: aí vira ciano-claro, para não confundir com o foco. */
+function liveColor(accent: string, dark: boolean): string {
+  const h = hue(accent)
+  const greenish = h !== null && h >= 70 && h <= 165
+  if (greenish) return dark ? '#6fd3ee' : '#0b6f8c'
+  return dark ? '#8fcf6a' : '#3a7a18'
+}
+
 /** Texto sobre a cor de destaque: preto ou branco, o que tiver mais contraste. */
 function onColor(hex: string): string {
   const L = luminance(hex)
@@ -88,11 +137,14 @@ export function applyTheme(pref: ThemePref): void {
     '--muted': p.muted,
     '--accent': accent,
     '--on-accent': onColor(accent),
+    '--accent-text': readableOn(accent, [p.bg, p.bg2, p.surface], p.dark ? '#ffffff' : '#000000'),
+    // O modo tela cheia é sempre escuro, então tem a sua própria variante.
+    '--accent-text-dark': readableOn(accent, ['#07090c', '#141a21', '#1b232c'], '#ffffff'),
     // O botão Jogar segue a cor de destaque do tema; o verde fica só para "jogando agora" (--live).
     '--play': accent,
     '--play-hover': `color-mix(in srgb, ${accent} 84%, ${p.dark ? '#ffffff' : '#000000'})`,
     '--on-play': onColor(accent),
-    '--live': p.dark ? '#8fcf6a' : '#3a7a18',
+    '--live': liveColor(accent, p.dark),
     '--danger': p.dark ? '#e57373' : '#c0392b',
     '--shadow': p.dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(30, 45, 60, 0.18)',
     '--hero-text-shadow': p.dark ? '0 2px 8px rgba(0, 0, 0, 0.6)' : 'none'

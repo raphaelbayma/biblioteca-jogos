@@ -5,7 +5,12 @@ import { Icon, PillTabs, tagForTransition, withViewTransition } from './motion'
 
 interface Props {
   onOpenSettings: () => void
+  /** Aviso com "Desfazer" (o mesmo da biblioteca). */
+  onToast: (t: { text: string; action?: { label: string; run: () => void } }) => void
 }
+
+/** Tempo para desfazer: o aviso fica 6 s na tela; só depois a dispensa vai para o banco. */
+const UNDO_MS = 6500
 
 type Filter = PlatformId | 'all'
 
@@ -31,7 +36,7 @@ function SuggestCover({ s }: { s: Suggestion }): React.JSX.Element {
   )
 }
 
-export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
+export function DiscoverView({ onOpenSettings, onToast }: Props): React.JSX.Element {
   const [data, setData] = useState<SuggestionsResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>('all')
@@ -76,11 +81,34 @@ export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
   }, [open])
 
   function dismiss(s: Suggestion): void {
-    // Some na hora (sem esperar o banco), com uma saída curta.
+    // Some na hora, com uma saída curta. A dispensa só é gravada depois do prazo para desfazer.
     if (open) setOpen(null)
     setLeaving((prev) => new Set(prev).add(s.igdbId))
-    void window.api.dismissSuggestion(s.igdbId, s.title)
+    const index = data?.items.findIndex((x) => x.igdbId === s.igdbId) ?? -1
     window.setTimeout(() => setData((d) => (d ? { ...d, items: d.items.filter((x) => x.igdbId !== s.igdbId) } : d)), 220)
+    let undone = false
+    const commit = window.setTimeout(() => !undone && void window.api.dismissSuggestion(s.igdbId, s.title), UNDO_MS)
+    onToast({
+      text: `"${s.title}" saiu das sugestões.`,
+      action: {
+        label: 'Desfazer',
+        run: () => {
+          undone = true
+          window.clearTimeout(commit)
+          setLeaving((prev) => {
+            const n = new Set(prev)
+            n.delete(s.igdbId)
+            return n
+          })
+          setData((d) => {
+            if (!d || d.items.some((x) => x.igdbId === s.igdbId)) return d
+            const items = [...d.items]
+            items.splice(Math.max(0, Math.min(index, items.length)), 0, s)
+            return { ...d, items }
+          })
+        }
+      }
+    })
   }
 
   const items = useMemo(() => (data?.items ?? []).filter((s) => filter === 'all' || s.platforms.includes(filter)), [data, filter])
@@ -110,7 +138,7 @@ export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
           onChange={setFilter}
           items={(['all', 'pc', 'gba', 'nds', 'switch'] as Filter[])
             .filter((p) => p === 'all' || available.has(p))
-            .map((p) => ({ id: p, label: p === 'all' ? 'Todas' : PLATFORM_SHORT[p] }))}
+            .map((p) => ({ id: p, label: p === 'all' ? 'Todos' : PLATFORM_SHORT[p] }))}
         />
         {data?.topGenres.length ? <span className="muted small">Baseado em {data.topGenres.join(', ')}</span> : null}
         <button
@@ -124,7 +152,23 @@ export function DiscoverView({ onOpenSettings }: Props): React.JSX.Element {
         </button>
       </div>
 
-      {data?.status === 'error' && <p className="err small">Não foi possível buscar sugestões agora: {data.error}</p>}
+      {data?.status === 'error' && (
+        <div className="inline-error" role="alert">
+          <p className="small">
+            <b>Não consegui buscar sugestões agora.</b> Confira a internet; se ela estiver normal, o IGDB pode estar fora do ar ou as chaves
+            podem ter vencido.
+          </p>
+          <div className="row">
+            <button className="secondary" disabled={loading} onClick={() => void load(true)}>
+              Tentar de novo
+            </button>
+            <button className="secondary" onClick={onOpenSettings}>
+              Conferir as chaves
+            </button>
+          </div>
+          {data.error && <p className="muted small">Detalhe técnico: {data.error}</p>}
+        </div>
+      )}
 
       {loading && !data ? (
         <section className="s-section">

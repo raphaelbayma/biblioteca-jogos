@@ -9,7 +9,8 @@ import { PasswordDialog, UnlockDialog } from './PrivacyDialogs'
 import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { PLATFORM_TABS, Sidebar, type Collection, type View } from './Sidebar'
 import { AchievementsView } from './AchievementsView'
-import { fold } from './format'
+import { fold, PLATFORM_SHORT } from './format'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { useGridWindow } from './useGridWindow'
 import { useFlip } from './useFlip'
 import { useNavigation } from './useNavigation'
@@ -108,6 +109,8 @@ export function App(): React.JSX.Element {
   const [privacy, setPrivacy] = useState<PrivacyStatus>({ hasPassword: false, locked: false })
   const [dialog, setDialog] = useState<'unlock' | 'password' | null>(null)
   const [bigPicture, setBigPicture] = useState(false)
+  const [launchError, setLaunchError] = useState<{ id: number; text: string } | null>(null)
+  const [shortcuts, setShortcuts] = useState(false)
   const bigPictureRef = useRef(false)
   bigPictureRef.current = bigPicture
 
@@ -180,9 +183,15 @@ export function App(): React.JSX.Element {
     async (id: number) => {
       if (running.has(id) || launching !== null) return
       setLaunching(id)
+      setLaunchError(null)
       const r = await window.api.launch(id)
       setLaunching(null)
-      if (!r.ok) flash({ text: r.error ?? 'Não foi possível abrir o jogo.', error: true })
+      if (!r.ok) {
+        const text = r.error ?? 'Não foi possível abrir o jogo.'
+        // No modo tela cheia o erro aparece dentro dela, junto do Jogar.
+        setLaunchError({ id, text })
+        if (!bigPictureRef.current) flash({ text, error: true })
+      }
     },
     [running, launching, flash]
   )
@@ -322,7 +331,27 @@ export function App(): React.JSX.Element {
   }
 
   const inLibrary = view === 'library'
-  const modalOpen = settingsTab !== null || dialog !== null || menu !== null
+  const modalOpen = settingsTab !== null || dialog !== null || menu !== null || shortcuts
+
+  // "?" abre a lista de atalhos.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      if (e.key !== '?' || bigPicture || (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)))) return
+      e.preventDefault()
+      setShortcuts((v) => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [bigPicture])
+
+  /** Busca: seta para baixo ou Enter levam ao primeiro resultado; com um resultado só, o Enter já abre o jogo. */
+  const searchSubmit = (enter: boolean): void => {
+    if (!visible.length) return
+    setFocusedId(visible[0]!.id)
+    if (enter && visible.length === 1) return void play(visible[0]!.id)
+    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>('.card[tabindex="0"]')?.focus({ preventScroll: true }))
+  }
 
   useNavigation(
     {
@@ -427,9 +456,19 @@ export function App(): React.JSX.Element {
 
   const gear = (
     <button className="icon-btn" onClick={() => setSettingsTab('aparencia')} title="Configurações" aria-label="Configurações">
-      ⚙
+      {Icon.gear}
     </button>
   )
+  // O recorte de plataforma continua valendo dentro de um gênero ou coleção: fica à vista, com como tirar.
+  const platformCrumb =
+    collection.kind !== 'all' && platform !== 'all' ? (
+      <span className="crumb">
+        {PLATFORM_SHORT[platform]}
+        <button onClick={() => setPlatform('all')} aria-label="Mostrar todas as plataformas" title="Mostrar todas as plataformas">
+          ✕
+        </button>
+      </span>
+    ) : null
 
   return (
     <div className={`shell${selected ? ' with-panel' : ''}`}>
@@ -461,7 +500,7 @@ export function App(): React.JSX.Element {
             {gear}
           </header>
           <div className="grid-scroll">
-            <DiscoverView onOpenSettings={() => setSettingsTab('capas')} />
+            <DiscoverView onOpenSettings={() => setSettingsTab('capas')} onToast={flash} />
           </div>
         </main>
       ) : view === 'stats' ? (
@@ -491,11 +530,12 @@ export function App(): React.JSX.Element {
           <header className="toolbar" ref={toolbarRef}>
             <div className="title-block">
               <h1>{heading}</h1>
+              {platformCrumb}
               <span className="count">
                 {visible.length} {visible.length === 1 ? 'jogo' : 'jogos'}
               </span>
             </div>
-            <SearchExpand value={search} onChange={setSearch} inputRef={searchRef} />
+            <SearchExpand value={search} onChange={setSearch} inputRef={searchRef} onSubmit={searchSubmit} />
             <button className="sort-btn" onClick={openSortMenu} aria-haspopup="menu" title="Ordenar">
               <span className="sort-label">Ordenar:</span> {SORT_LABELS[sort]} {Icon.chevron}
             </button>
@@ -530,7 +570,13 @@ export function App(): React.JSX.Element {
 
           <div className="grid-scroll" ref={scrollRef}>
             {visible.length > 0 ? (
-              <div className="grid" ref={gridRef} style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+              <div
+                className="grid"
+                ref={gridRef}
+                role="listbox"
+                aria-label={`Jogos: ${heading}`}
+                style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}
+              >
                 {visible.slice(win.first, win.last).map((g) => (
                   <GameCard
                     key={g.id}
@@ -544,6 +590,7 @@ export function App(): React.JSX.Element {
                     onSelect={onCardSelect}
                     onPlay={onCardPlay}
                     onMenu={onCardMenu}
+                    onFocusCard={setFocusedId}
                   />
                 ))}
               </div>
@@ -565,7 +612,10 @@ export function App(): React.JSX.Element {
             <span><kbd>I</kbd>/<kbd>Y</kbd> detalhes</span>
             <span><kbd>Esc</kbd>/<kbd>B</kbd> voltar</span>
             <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>LB</kbd><kbd>RB</kbd> plataforma</span>
-            <span>Botão direito: mais opções</span>
+            <span>Botão direito ou <kbd>Shift</kbd>+<kbd>F10</kbd>: mais opções</span>
+            <button className="hints-more" onClick={() => setShortcuts(true)}>
+              <kbd>?</kbd> todos os atalhos
+            </button>
           </footer>
         </main>
       )}
@@ -586,7 +636,15 @@ export function App(): React.JSX.Element {
       )}
 
       {bigPicture && (
-        <BigPicture games={present} running={running} launching={launching} onPlay={(id) => void play(id)} onExit={exitBigPicture} />
+        <BigPicture
+          games={present}
+          running={running}
+          launching={launching}
+          launchError={launchError}
+          onPlay={(id) => void play(id)}
+          onPatch={(id, p) => void patch(id, p)}
+          onExit={exitBigPicture}
+        />
       )}
 
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} label={menu.label} onClose={() => setMenu(null)} />}
@@ -622,6 +680,8 @@ export function App(): React.JSX.Element {
           }}
         />
       )}
+
+      {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
 
       {toast && (
         <div className={`toast${toast.error ? ' error' : ''}`} role="status">

@@ -72,7 +72,7 @@ function rarity(a: RaAchievement, players: number): string | null {
 }
 
 /** Seção do painel lateral. */
-export function RetroAchievementsSection({ game, running }: { game: Game; running: boolean }): React.JSX.Element | null {
+export function RetroAchievementsSection({ game, running, bare = false }: { game: Game; running: boolean; bare?: boolean }): React.JSX.Element | null {
   const [data, reload] = useRaProgress(game, running)
   const [selected, setSelected] = useState<number | null>(null)
   const [all, setAll] = useState(false)
@@ -88,7 +88,7 @@ export function RetroAchievementsSection({ game, running }: { game: Game; runnin
 
   const head = (extra?: React.ReactNode): React.JSX.Element => (
     <div className="ra-head">
-      <h4>RetroAchievements</h4>
+      {!bare && <h3>RetroAchievements</h3>}
       {extra}
     </div>
   )
@@ -146,7 +146,10 @@ export function RetroAchievementsSection({ game, running }: { game: Game; runnin
   }
 
   const pct = data.total ? Math.round((data.earned / data.total) * 100) : 0
-  const list = all ? data.achievements : data.achievements.slice(0, PREVIEW)
+  // Prévia: as ganhas e as próximas 6 bloqueadas (antes eram 24 medalhas, quase todas cinza).
+  const earnedList = data.achievements.filter((a) => a.earnedAt)
+  const lockedList = data.achievements.filter((a) => !a.earnedAt)
+  const list = all ? data.achievements : [...earnedList.slice(0, PREVIEW - 6), ...lockedList.slice(0, 6)]
   const sel = data.achievements.find((a) => a.id === selected) ?? null
   const refresh = (): void => {
     setRefreshing(true)
@@ -187,11 +190,11 @@ export function RetroAchievementsSection({ game, running }: { game: Game; runnin
               <RaBadge key={a.id} a={a} selected={a.id === selected} onSelect={() => setSelected((s) => (s === a.id ? null : a.id))} />
             ))}
           </div>
-          {data.achievements.length > PREVIEW && (
+          {data.achievements.length > list.length || all ? (
             <button className="ra-link" onClick={() => setAll((v) => !v)}>
               {all ? 'Mostrar menos' : `Ver todas (${data.achievements.length})`}
             </button>
-          )}
+          ) : null}
           {sel ? (
             <div className="ra-detail">
               <b>{sel.title}</b>
@@ -203,7 +206,7 @@ export function RetroAchievementsSection({ game, running }: { game: Game; runnin
               </p>
             </div>
           ) : (
-            <p className="muted small">Toque numa medalha para ver o que pede.</p>
+            <p className="muted small">Clique numa medalha para ver o que ela pede.</p>
           )}
         </>
       )}
@@ -219,11 +222,19 @@ export function RaSummarySection({ version, onOpenGame }: { version: number; onO
     void window.api.raSummary().then(setData)
   }, [version])
 
-  if (!data) return null
+  // Reserva o espaço enquanto carrega, para a página não pular quando o resumo chega.
+  if (!data) {
+    return (
+      <section className="ach-section ra-summary">
+        <h2>RetroAchievements</h2>
+        <div className="ra-skeleton" aria-label="Carregando RetroAchievements" />
+      </section>
+    )
+  }
   if (!data.configured) {
     return (
       <section className="ach-section ra-summary">
-        <h3>RetroAchievements</h3>
+        <h2>RetroAchievements</h2>
         <p className="muted small">
           Os jogos de GBA e DS abertos pelo RetroArch ganham conquistas oficiais do RetroAchievements. Conecte sua conta em ⚙ → Emuladores para ver o
           progresso aqui.
@@ -232,10 +243,12 @@ export function RaSummarySection({ version, onOpenGame }: { version: number; onO
     )
   }
   const p = data.profile
+  const played = data.games.filter((g) => g.total > 0 && g.earned > 0)
+  const idle = data.games.filter((g) => !(g.total > 0 && g.earned > 0))
   return (
     <section className="ach-section ra-summary">
       <div className="ach-box-head">
-        <h3>RetroAchievements</h3>
+        <h2>RetroAchievements</h2>
         {p && (
           <span className="ra-profile">
             {p.avatarUrl && !avatarBroken && <img src={p.avatarUrl} alt="" onError={() => setAvatarBroken(true)} />}
@@ -249,7 +262,7 @@ export function RaSummarySection({ version, onOpenGame }: { version: number; onO
         <p className="muted small">Nenhum jogo de GBA ou DS da biblioteca foi reconhecido pelo RetroAchievements ainda.</p>
       )}
       <ul className="ach-list ra-games">
-        {data.games.map((g) => {
+        {played.map((g) => {
           const pct = g.total ? Math.round((g.earned / g.total) * 100) : 0
           return (
             <li key={g.gameId}>
@@ -264,7 +277,7 @@ export function RaSummarySection({ version, onOpenGame }: { version: number; onO
                   <span style={{ width: `${pct}%` }} />
                 </div>
                 <small className="muted">
-                  {g.total ? `${g.earned} de ${g.total} · ${pct}%` : 'Ainda não jogado no RetroArch'}
+                  {g.earned} de {g.total} · {pct}%
                   {g.lastEarnedAt && ` · última em ${fmtDate(g.lastEarnedAt)}`}
                 </small>
               </div>
@@ -272,6 +285,20 @@ export function RaSummarySection({ version, onOpenGame }: { version: number; onO
           )
         })}
       </ul>
+      {/* Os jogos ainda sem progresso ficam numa linha só, em vez de uma lista de barras vazias. */}
+      {idle.length > 0 && (
+        <p className="muted small ra-idle">
+          Ainda sem conquistas no RetroArch:{' '}
+          {idle.map((g, i) => (
+            <span key={g.gameId}>
+              {i > 0 && ', '}
+              <button className="ach-game" onClick={() => onOpenGame(g.gameId)}>
+                {g.title}
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
     </section>
   )
 }

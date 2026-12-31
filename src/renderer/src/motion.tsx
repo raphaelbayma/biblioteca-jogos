@@ -12,7 +12,7 @@ export const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-
  * da mudança é animado de uma posição para a outra (ex.: capa do cartão -> capa do painel).
  */
 export function withViewTransition(update: () => void, htmlClass?: string): void {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } }
   if (!doc.startViewTransition || reducedMotion()) {
     update()
     return
@@ -21,7 +21,9 @@ export function withViewTransition(update: () => void, htmlClass?: string): void
   const root = document.documentElement
   if (htmlClass) root.classList.add(htmlClass)
   const t = doc.startViewTransition(() => flushSync(update))
-  if (htmlClass) void t.finished.finally(() => root.classList.remove(htmlClass))
+  // Uma transição nova interrompe a anterior, que rejeita com "Transition was skipped": é esperado, não um erro.
+  t.ready.catch(() => {})
+  t.finished.catch(() => {}).finally(() => htmlClass && root.classList.remove(htmlClass))
 }
 
 /** Dá um nome de transição a um elemento só durante a próxima troca de tela. */
@@ -237,14 +239,21 @@ export function Menu({
 export function SearchExpand({
   value,
   onChange,
-  inputRef
+  inputRef,
+  onSubmit
 }: {
   value: string
   onChange: (v: string) => void
   inputRef: React.RefObject<HTMLInputElement | null>
+  /** Seta para baixo ou Enter no campo: vai para os resultados (enter = true quando foi o Enter). */
+  onSubmit?: (enter: boolean) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const expanded = open || value.length > 0
+  // A busca foi apagada fora do campo (Esc na grade): a lupa volta a se recolher.
+  useEffect(() => {
+    if (!value && document.activeElement !== inputRef.current) setOpen(false)
+  }, [value, inputRef])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -285,10 +294,14 @@ export function SearchExpand({
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => !value && setOpen(false)}
         onKeyDown={(e) => {
+          // O primeiro Esc só sai do campo e mantém a busca; o segundo (já fora do campo) apaga.
           if (e.key === 'Escape') {
-            onChange('')
-            setOpen(false)
+            if (!value) setOpen(false)
             e.currentTarget.blur()
+          } else if ((e.key === 'ArrowDown' || e.key === 'Enter') && value && onSubmit) {
+            e.preventDefault()
+            e.currentTarget.blur()
+            onSubmit(e.key === 'Enter')
           }
         }}
       />
@@ -350,6 +363,17 @@ export const Icon = {
   chevron: (
     <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
       <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  gear: (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path
+        d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-2.2.1-1-.1-1 2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6h-3.8l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6-.1 1 .1 1-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.6h3.8l.4-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
     </svg>
   ),
   heart: <span className="glyph">♥</span>,

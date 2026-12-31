@@ -1,5 +1,5 @@
-import { memo, useState } from 'react'
-import type { GameRecord } from '../../shared/types'
+import { memo, useEffect, useRef, useState } from 'react'
+import { PLATFORM_LABELS, type GameRecord } from '../../shared/types'
 import { PLATFORM_SHORT, fmtLastPlayed, fmtPlaytime, hueFor } from './format'
 import { Icon, SwapIcon } from './motion'
 
@@ -17,6 +17,8 @@ interface Props {
   onSelect: (id: number, el: HTMLElement) => void
   onPlay: (id: number) => void
   onMenu: (id: number, x: number, y: number) => void
+  /** O cartão recebeu o foco do teclado (Tab): vira o jogo em foco da grade. */
+  onFocusCard?: (id: number) => void
 }
 
 /**
@@ -73,8 +75,18 @@ export const GameCard = memo(function GameCard({
   bump,
   onSelect,
   onPlay,
-  onMenu
+  onMenu,
+  onFocusCard
 }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  // Foco móvel: com o foco do teclado dentro da grade, ele acompanha o jogo em foco (setas e controle),
+  // e o leitor de tela anuncia o jogo novo.
+  useEffect(() => {
+    const el = ref.current
+    if (!focused || !el) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== el && active.classList.contains('card')) el.focus({ preventScroll: true })
+  }, [focused])
   const meta = running
     ? 'Jogando agora'
     : launching
@@ -85,8 +97,22 @@ export const GameCard = memo(function GameCard({
 
   return (
     <div
+      ref={ref}
       className={`card${focused ? ' focused' : ''}${selected ? ' selected' : ''}${running ? ' running' : ''}${launching ? ' launching' : ''}`}
       data-game-id={game.id}
+      role="option"
+      tabIndex={focused ? 0 : -1}
+      aria-selected={focused}
+      aria-label={`${game.title}, ${PLATFORM_LABELS[game.platform]}, ${meta}${game.favorite ? ', favorito' : ''}`}
+      onFocus={() => onFocusCard?.(game.id)}
+      onKeyDown={(e) => {
+        // Tecla Menu ou Shift+F10: abre o mesmo menu do botão direito, junto do cartão.
+        if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+          e.preventDefault()
+          const r = e.currentTarget.getBoundingClientRect()
+          onMenu(game.id, r.left + r.width / 2, r.top + r.height / 3)
+        }
+      }}
       onClick={(e) => onSelect(game.id, e.currentTarget)}
       onDoubleClick={() => onPlay(game.id)}
       onContextMenu={(e) => {
@@ -100,7 +126,9 @@ export const GameCard = memo(function GameCard({
       >
         <Cover game={game} />
         {showPlatform && game.platform !== 'pc' && <span className="badge">{PLATFORM_SHORT[game.platform]}</span>}
-        {game.favorite && <span className="fav" aria-label="Favorito">♥</span>}
+        {game.favorite && <span className="fav" aria-hidden="true">♥</span>}
+        {/* "Jogando" não depende só da cor do anel (que pode ficar parecida com a cor de destaque). */}
+        {running && <span className="live-badge">● Jogando</span>}
         <button
           className="card-play"
           tabIndex={-1}
@@ -114,10 +142,10 @@ export const GameCard = memo(function GameCard({
           {launching ? <span className="spinner" aria-hidden="true" /> : <SwapIcon on={running} onIcon={Icon.live} offIcon={Icon.play} />}
         </button>
       </div>
-      <div className="card-title" title={game.title}>
+      <div className="card-title" title={game.title} aria-hidden="true">
         {game.title}
       </div>
-      <div className={`card-meta${running ? ' live' : ''}`}>{meta}</div>
+      <div className={`card-meta${running ? ' live' : ''}`} aria-hidden="true">{meta}</div>
     </div>
   )
 })

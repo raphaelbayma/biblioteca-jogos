@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, type GamePatch, type GameRecord, type GameStatus } from '../../shared/types'
 import { Cover } from './GameCard'
-import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { fmtLastPlayed, fmtPlaytime, fmtRelease, fmtSize, looksEnglish } from './format'
 import { Icon, PillTabs, SwapIcon, usePulse } from './motion'
 import { SavesSection } from './SavesSection'
 import { SessionHistory } from './SessionHistory'
-import { RetroAchievementsSection } from './RetroAchievements'
+import { isRaPlatform, RetroAchievementsSection } from './RetroAchievements'
 import { fmtRating, StarRating, Stars } from './StarRating'
 
 interface Props {
@@ -20,6 +20,59 @@ interface Props {
   onGenre: (genre: string) => void
   /** Recebe o jogo atualizado depois de mudar sessões/horas. */
   onReplace: (g: GameRecord | null) => void
+}
+
+/** Seção que abre e fecha; lembra o estado entre jogos e entre aberturas do app. */
+function Fold({ id, title, meta, children }: { id: string; title: string; meta?: React.ReactNode; children: React.ReactNode }): React.JSX.Element {
+  const key = `panel.fold.${id}`
+  const [open, setOpen] = useState(() => localStorage.getItem(key) === '1')
+  return (
+    <details
+      className="fold"
+      open={open}
+      onToggle={(e) => {
+        const o = (e.currentTarget as HTMLDetailsElement).open
+        setOpen(o)
+        localStorage.setItem(key, o ? '1' : '0')
+      }}
+    >
+      <summary>
+        <h3>{title}</h3>
+        {meta !== undefined && <span className="fold-meta">{meta}</span>}
+        <span className="fold-chev" aria-hidden="true">{Icon.chevron}</span>
+      </summary>
+      {open && children}
+    </details>
+  )
+}
+
+/** Descrição em até 4 linhas, com "Ler mais". */
+function About({ game }: { game: GameRecord }): React.JSX.Element {
+  const [more, setMore] = useState(false)
+  const [overflow, setOverflow] = useState(false)
+  const ref = useRef<HTMLParagraphElement>(null)
+  useEffect(() => setMore(false), [game.id])
+  useEffect(() => {
+    const el = ref.current
+    if (el) setOverflow(el.scrollHeight > el.clientHeight + 2)
+  }, [game.id, game.description])
+  return (
+    <section>
+      <h3>Sobre</h3>
+      {game.description && (
+        <>
+          {looksEnglish(game.description) && <p className="lang-note">Descrição em inglês (IGDB)</p>}
+          <p ref={ref} className={`desc${more ? '' : ' clamp'}`}>{game.description}</p>
+          {(overflow || more) && (
+            <button className="link" onClick={() => setMore((v) => !v)}>
+              {more ? 'Ler menos' : 'Ler mais'}
+            </button>
+          )}
+        </>
+      )}
+      {game.developer && <p className="muted small">Desenvolvedora: {game.developer}</p>}
+    </section>
+  )
 }
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -46,7 +99,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
   }, [game.metaStatus, game.coverUrl])
 
   function addTag(): void {
-    const t = tagInput.trim()
+    const t = tagInput.replace(/,/g, '').trim()
     if (!t || game.tags.includes(t)) return setTagInput('')
     onPatch({ tags: [...game.tags, t] })
     setTagInput('')
@@ -76,7 +129,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
             <h2>{game.title}</h2>
             <p className="panel-sub">
               {PLATFORM_LABELS[game.platform]}
-              {game.releaseDate && ` · ${game.releaseDate}`}
+              {game.releaseDate && ` · ${fmtRelease(game.releaseDate)}`}
             </p>
           </div>
         </div>
@@ -126,31 +179,36 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
             <dd>{running ? 'agora' : fmtLastPlayed(game.lastPlayedAt)}</dd>
           </div>
           <div>
-            <dt>Tamanho</dt>
-            <dd>{fmtSize(game.sizeBytes)}</dd>
+            <dt>Nota</dt>
+            <dd>{game.rating !== null ? fmtRating(game.rating) : '—'}</dd>
           </div>
         </dl>
 
         <section>
-          <h4>Progresso</h4>
+          <div className="section-head">
+            <h3>Progresso</h3>
+            {game.status && (
+              <button className="clear-btn" onClick={() => onPatch({ status: null })}>
+                ✕ Limpar
+              </button>
+            )}
+          </div>
           <PillTabs<GameStatus>
             label="Progresso"
             className="status-pills"
             value={game.status}
             onChange={(s) => onPatch({ status: game.status === s ? null : s })}
-            items={(Object.keys(STATUS_LABELS) as GameStatus[]).map((s) => ({
-              id: s,
-              label: STATUS_LABELS[s],
-              title: game.status === s ? 'Clique de novo para limpar' : undefined
-            }))}
+            items={(Object.keys(STATUS_LABELS) as GameStatus[]).map((s) => ({ id: s, label: STATUS_LABELS[s] }))}
           />
         </section>
 
         <RatingSection game={game} onPatch={onPatch} />
 
+        {(game.description || game.developer) && <About game={game} />}
+
         {game.genres.length > 0 && (
           <section>
-            <h4>Gêneros</h4>
+            <h3>Gêneros</h3>
             <div className="chips">
               {game.genres.map((g) => (
                 <button key={g} className="chip" onClick={() => onGenre(g)} title={`Ver todos os jogos de ${g}`}>
@@ -162,7 +220,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
         )}
 
         <section>
-          <h4>Minhas tags</h4>
+          <h3>Minhas tags</h3>
           <div className="chips">
             {game.tags.map((t) => (
               <span key={t} className="chip user">
@@ -178,8 +236,14 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
               placeholder="+ adicionar tag"
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addTag()}
-              onBlur={addTag}
+              onKeyDown={(e) => {
+                // Cria a tag só com Enter ou vírgula (clicar fora no meio da digitação não cria mais).
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault()
+                  addTag()
+                }
+              }}
+              aria-label="Adicionar tag (Enter ou vírgula para criar)"
             />
             <datalist id="user-tags">
               {allUserTags.filter((t) => !game.tags.includes(t)).map((t) => (
@@ -189,19 +253,19 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
           </div>
         </section>
 
-        <RetroAchievementsSection game={game} running={running} />
-
-        <SessionHistory game={game} onChanged={onReplace} />
-
-        <SavesSection game={game} running={running} />
-
-        {(game.description || game.developer) && (
-          <section>
-            <h4>Sobre</h4>
-            {game.description && <p className="desc">{game.description}</p>}
-            {game.developer && <p className="muted small">Desenvolvedora: {game.developer}</p>}
-          </section>
+        {isRaPlatform(game.platform) && (
+          <Fold id="ra" title="RetroAchievements">
+            <RetroAchievementsSection game={game} running={running} bare />
+          </Fold>
         )}
+
+        <Fold id="history" title="Histórico" meta={fmtPlaytime(game.playtimeSeconds, 'nenhuma sessão')}>
+          <SessionHistory game={game} onChanged={onReplace} bare />
+        </Fold>
+
+        <Fold id="saves" title="Saves">
+          <SavesSection game={game} running={running} bare />
+        </Fold>
 
         <details className="adjust">
           <summary>Ajustes</summary>
@@ -256,9 +320,10 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
                 : game.metaStatus === 'not_found'
                   ? 'Nenhuma capa encontrada. Tente outro nome, ou adicione as chaves nas configurações.'
                   : game.metaStatus === 'error'
-                    ? `Erro na última busca: ${game.metaError}`
+                    ? 'A última busca falhou. Confira a internet e tente de novo; se continuar, confira as chaves nas configurações.'
                     : `Capa: ${SOURCE_LABEL[game.coverSource ?? ''] ?? '—'}`}
             </span>
+            {game.metaStatus === 'error' && game.metaError && <span className="muted small" title={game.metaError}>Detalhe técnico: {game.metaError}</span>}
           </label>
 
           <div className="row wrap">
@@ -267,6 +332,7 @@ export function DetailPanel({ game, running, launching, allUserTags, onPlay, onC
               {game.hidden ? 'Mostrar na biblioteca' : 'Ocultar da biblioteca'}
             </button>
           </div>
+          <p className="muted small">Tamanho em disco: {fmtSize(game.sizeBytes)}</p>
           <p className="muted small path">{game.sourcePath}</p>
         </details>
       </div>
@@ -283,7 +349,7 @@ function RatingSection({ game, onPatch }: { game: GameRecord; onPatch: (p: GameP
   return (
     <section className="rating-section">
       <div className="rating-head">
-        <h4>Minha nota</h4>
+        <h3>Minha nota</h3>
         {game.rating !== null ? (
           <span className="rating-overall" title={legacy ? 'Nota dada antes dos critérios' : `Média de ${rated} de 5 critérios`}>
             <b>{fmtRating(game.rating)}</b>
@@ -311,6 +377,23 @@ function RatingSection({ game, onPatch }: { game: GameRecord; onPatch: (p: GameP
                 }}
               />
               <span className={`crit-value${v === null ? ' unrated' : ''}`}>{fmtRating(v)}</span>
+              {v !== null ? (
+                <button
+                  className="crit-clear"
+                  aria-label={`Limpar a nota de ${CRITERION_LABELS[k]}`}
+                  title="Limpar"
+                  onClick={() => {
+                    const ratings = { ...latest.current }
+                    delete ratings[k]
+                    latest.current = ratings
+                    onPatch({ ratings })
+                  }}
+                >
+                  ✕
+                </button>
+              ) : (
+                <span className="crit-clear-space" />
+              )}
             </li>
           )
         })}

@@ -71,8 +71,11 @@ As chaves são guardadas criptografadas pelo Windows (DPAPI). Para **ganhar** co
 | Voltar | Esc | B |
 | Trocar de plataforma | Q / E | LB / RB |
 | Conquistas (tela cheia) | X | X |
+| Avaliar e marcar (detalhes da tela cheia) | X | X |
 | Modo tela cheia | F11 | Start |
-| Buscar | Ctrl+F | — |
+| Buscar (↓ ou Enter vai para os resultados) | Ctrl+F | — |
+| Menu do jogo | Shift+F10 ou botão direito | — |
+| Lista de atalhos | ? | — |
 
 ## Onde ficam os dados
 

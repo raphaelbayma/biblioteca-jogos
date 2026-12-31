@@ -23,7 +23,7 @@ function fmtSessionDate(iso: string): string {
     ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 }
 
-export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
+export function SessionHistory({ game, onChanged, bare = false }: Props & { bare?: boolean }): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionRecord[]>([])
   const [showAll, setShowAll] = useState(false)
   const [hours, setHours] = useState('')
@@ -64,7 +64,7 @@ export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
 
   return (
     <section>
-      <h4>Histórico</h4>
+      {!bare && <h3>Histórico</h3>}
 
       <div className="manual-row">
         {editingManual ? (
@@ -125,6 +125,7 @@ export function SessionHistory({ game, onChanged }: Props): React.JSX.Element {
                   className="session-hold"
                   duration={800}
                   title="Segure para apagar esta sessão"
+                  aria-label="Segure para apagar esta sessão"
                   onConfirm={() => void remove(s.id)}
                 >
                   ✕

@@ -15,7 +15,13 @@ function fmtWhen(iso: string): string {
   return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-export function SavesSection({ game, running }: { game: GameRecord; running: boolean }): React.JSX.Element {
+/** Os dois últimos trechos do caminho ("…\\Saves\\slot1.sav"). */
+function shortPath(p: string): string {
+  const parts = p.split(/[\\/]/).filter(Boolean)
+  return parts.length <= 2 ? p : `…\\${parts.slice(-2).join('\\')}`
+}
+
+export function SavesSection({ game, running, bare = false }: { game: GameRecord; running: boolean; bare?: boolean }): React.JSX.Element {
   const [info, setInfo] = useState<SavesInfo | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null)
@@ -57,7 +63,7 @@ export function SavesSection({ game, running }: { game: GameRecord; running: boo
 
   return (
     <section className="saves">
-      <h4>Saves</h4>
+      {!bare && <h3>Saves</h3>}
 
       {!info ? (
         <p className="muted small">Procurando saves…</p>
@@ -71,8 +77,9 @@ export function SavesSection({ game, running }: { game: GameRecord; running: boo
         <ul className="save-locs">
           {locations.map((l) => (
             <li key={l.path}>
-              <button className="save-path" onClick={() => void window.api.showInFolder(l.path)} title="Mostrar no Explorer">
-                {l.path}
+              {/* Só o fim do caminho; o caminho completo fica na dica. */}
+              <button className="save-path" onClick={() => void window.api.showInFolder(l.path)} title={`${l.path}\nClique para mostrar no Explorer`}>
+                {shortPath(l.path)}
               </button>
               <span className="muted small">
                 {l.modifiedAt ? `${fmtSize(l.sizeBytes)} · salvo ${fmtWhen(l.modifiedAt)}` : 'não encontrado'} · {SOURCE[l.source]}
@@ -138,12 +145,12 @@ export function SavesSection({ game, running }: { game: GameRecord; running: boo
                 <HoldButton
                   className="restore"
                   disabled={busy !== null || running}
-                  title={running ? 'Feche o jogo para restaurar' : 'Segure para restaurar este backup'}
+                  title={running ? 'Feche o jogo para restaurar' : 'Segure o botão para restaurar este backup'}
                   onConfirm={() =>
                     void act('restore', () => window.api.restoreSaves(game.id, b.id), () => `Save de ${fmtWhen(b.createdAt)} restaurado.`)
                   }
                 >
-                  Restaurar
+                  Segurar para restaurar
                 </HoldButton>
                 <button className="session-act" title="Abrir no Explorer" aria-label="Abrir no Explorer" onClick={() => void window.api.showInFolder(b.path)}>
                   ↗

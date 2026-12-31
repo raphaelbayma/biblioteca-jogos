@@ -53,7 +53,11 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
         return
       }
       if (e.key === 'Escape') {
-        if (isTyping(e.target)) (e.target as HTMLElement).blur()
+        // Digitando: o Esc só sai do campo (o texto fica). O próximo Esc já é "voltar".
+        if (isTyping(e.target)) {
+          ;(e.target as HTMLElement).blur()
+          return
+        }
         ref.current.back()
         return
       }

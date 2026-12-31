@@ -3,15 +3,17 @@
  *
  *   D-pad / analógico   navegar          A   jogar
  *   Y                   detalhes         B   voltar
- *   LB / RB             plataforma       Start ou Select   sair da tela cheia
- *   X                   conquistas e nível
+ *   LB / RB             plataforma       Start   sair da tela cheia
+ *   X                   conquistas e nível (nos detalhes: avaliar e marcar)
+ *
+ * O Select não sai mais da tela cheia: um toque sem querer levava de volta ao desktop.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, TIER_LABELS, type AchievementState, type GameRecord, type JourneyData, type PlatformId } from '../../shared/types'
+import { CRITERION_LABELS, PLATFORM_LABELS, RATING_CRITERIA, STATUS_LABELS, TIER_LABELS, type AchievementState, type GamePatch, type GameRecord, type GameStatus, type JourneyData, type PlatformId } from '../../shared/types'
 import { Medal, Ring } from './AchievementsView'
 import { BigPictureAchievements, BpUnlockBanner } from './BigPictureAchievements'
 import { Cover } from './GameCard'
-import { fmtLastPlayed, fmtPlaytime, fmtSize } from './format'
+import { fmtLastPlayed, fmtPlaytime, fmtRelease, looksEnglish, PLATFORM_SHORT } from './format'
 import { PillTabs, tagForTransition, usePulse, withViewTransition } from './motion'
 import { PLATFORM_TABS } from './Sidebar'
 import { useNavigation } from './useNavigation'
@@ -27,8 +29,82 @@ interface Props {
   games: GameRecord[]
   running: Set<number>
   launching: number | null
+  /** Último erro ao abrir um jogo: aparece dentro da tela cheia (o aviso normal fica atrás dela). */
+  launchError: { id: number; text: string } | null
   onPlay: (id: number) => void
+  onPatch: (id: number, p: GamePatch) => void
   onExit: () => void
+}
+
+const STATUS_CYCLE: (GameStatus | null)[] = [null, 'backlog', 'playing', 'beaten', 'completed', 'abandoned']
+
+/**
+ * Avaliar e marcar pelo controle, sem sair do sofá: progresso, favorito e a nota de cada critério.
+ *
+ *   ↑ ↓   escolher a linha      ← →   mudar o valor      A   favoritar (na linha Favorito)      B ou X   voltar
+ */
+function BpQuickEdit({ game, onPatch, onClose }: { game: GameRecord; onPatch: (p: GamePatch) => void; onClose: () => void }): React.JSX.Element {
+  const [row, setRow] = useState(0)
+  const rows = 2 + RATING_CRITERIA.length
+  const change = (dir: 1 | -1, r = row): void => {
+    if (r === 0) {
+      const i = STATUS_CYCLE.indexOf(game.status)
+      onPatch({ status: STATUS_CYCLE[(i + dir + STATUS_CYCLE.length) % STATUS_CYCLE.length]! })
+    } else if (r === 1) {
+      onPatch({ favorite: !game.favorite })
+    } else {
+      const k = RATING_CRITERIA[r - 2]!
+      const v = Math.min(5, Math.max(0, (game.ratings[k] ?? 0) + dir * 0.5))
+      const next = { ...game.ratings }
+      if (v === 0) delete next[k]
+      else next[k] = v
+      onPatch({ ratings: next })
+    }
+  }
+  useNavigation(
+    {
+      move: (dx, dy) => {
+        if (dy) setRow((r) => Math.min(rows - 1, Math.max(0, r + dy)))
+        else if (dx) change(dx as 1 | -1)
+      },
+      confirm: () => (row === 1 ? change(1) : row === 0 ? change(1) : undefined),
+      details: () => {},
+      back: onClose,
+      extra: onClose,
+      prevTab: () => {},
+      nextTab: () => {}
+    },
+    true
+  )
+  const line = (i: number, label: string, value: React.ReactNode): React.JSX.Element => (
+    <li className={i === row ? 'focused' : undefined} onMouseEnter={() => setRow(i)}>
+      <span className="bpq-label">{label}</span>
+      <button className="bpq-arrow" aria-label={`${label}: anterior`} onClick={() => change(-1, i)}>‹</button>
+      <span className="bpq-value">{value}</span>
+      <button className="bpq-arrow" aria-label={`${label}: próximo`} onClick={() => change(1, i)}>›</button>
+    </li>
+  )
+  return (
+    <div className="bpq-backdrop" onClick={onClose}>
+      <section className="bpq" role="dialog" aria-label={`Avaliar ${game.title}`} onClick={(e) => e.stopPropagation()}>
+        <h2>Avaliar e marcar</h2>
+        <p className="bpq-sub">{game.title}</p>
+        <ul>
+          {line(0, 'Progresso', game.status ? STATUS_LABELS[game.status] : 'Sem marcação')}
+          {line(1, 'Favorito', game.favorite ? '♥ Sim' : 'Não')}
+          {RATING_CRITERIA.map((k, j) => {
+            const v = game.ratings[k] ?? null
+            return line(2 + j, CRITERION_LABELS[k], v === null ? <span className="muted">sem nota</span> : <><Stars value={v} size={20} /> {fmtRating(v)}</>)
+          })}
+        </ul>
+        <footer className="bpq-foot">
+          <Btn k="↑↓">Escolher</Btn>
+          <Btn k="←→">Mudar</Btn>
+          <Btn k="B">Voltar</Btn>
+        </footer>
+      </section>
+    </div>
+  )
 }
 
 interface Row {
@@ -105,10 +181,16 @@ const BpRow = memo(function BpRow({
   )
 })
 
-function Btn({ k, children }: { k: 'A' | 'B' | 'Y' | 'X' | 'LB' | 'RB' | 'Start'; children: React.ReactNode }): React.JSX.Element {
+type Key = 'A' | 'B' | 'Y' | 'X' | 'LB' | 'RB' | 'Start' | '↑↓' | '←→'
+const keyClass = (k: Key): string => (k === '↑↓' || k === '←→' ? 'key-dpad' : `key-${k.toLowerCase()}`)
+
+function Btn({ k, children }: { k: Key | Key[]; children: React.ReactNode }): React.JSX.Element {
+  const keys = Array.isArray(k) ? k : [k]
   return (
     <span className="bp-prompt">
-      <span className={`bp-key key-${k.toLowerCase()}`}>{k}</span>
+      {keys.map((x) => (
+        <span key={x} className={`bp-key ${keyClass(x)}`}>{x}</span>
+      ))}
       {children}
     </span>
   )
@@ -124,11 +206,14 @@ function useClock(): string {
   return now
 }
 
-export function BigPicture({ games, running, launching, onPlay, onExit }: Props): React.JSX.Element {
+export function BigPicture({ games, running, launching, launchError, onPlay, onPatch, onExit }: Props): React.JSX.Element {
   const [platform, setPlatform] = useState<PlatformId | 'all'>('all')
   const [rowIdx, setRowIdx] = useState(0)
   const [cols, setCols] = useState<number[]>([])
   const [details, setDetails] = useState(false)
+  const [quickEdit, setQuickEdit] = useState(false)
+  const detailsBodyRef = useRef<HTMLDivElement>(null)
+  const [moreBelow, setMoreBelow] = useState(false)
   const [bump, setBump] = useState<Bump>(null)
   const [hint, setHint] = useState(false)
   const [idle, setIdle] = useState(false)
@@ -270,7 +355,12 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
   useNavigation(
     {
       move: (dx, dy) => {
-        if (details || !row) return
+        // Nos detalhes, o direcional rola o texto (a descrição pode ser maior que a janela).
+        if (details) {
+          if (dy) detailsBodyRef.current?.scrollBy({ top: dy * 160, behavior: 'smooth' })
+          return
+        }
+        if (!row) return
         if (dx) {
           const next = col + dx
           if (next < 0 || next >= row.games.length) return edge(dx < 0 ? 'left' : 'right')
@@ -295,11 +385,25 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
       prevTab: () => !details && cyclePlatform(-1),
       nextTab: () => !details && cyclePlatform(1),
       start: onExit,
-      select: onExit,
-      extra: () => !details && openAch()
+      // Select: só lembra como sair (antes saía na hora, e um toque sem querer levava ao desktop).
+      select: () => {
+        setHint(true)
+        window.setTimeout(() => setHint(false), 2200)
+      },
+      extra: () => (details ? game && setQuickEdit(true) : openAch())
     },
-    !achOpen
+    !achOpen && !quickEdit
   )
+
+  // Indica que há mais texto abaixo nos detalhes.
+  useEffect(() => {
+    const el = detailsBodyRef.current
+    if (!details || !el) return setMoreBelow(false)
+    const check = (): void => setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 24)
+    check()
+    el.addEventListener('scroll', check, { passive: true })
+    return () => el.removeEventListener('scroll', check)
+  }, [details, game?.id])
 
   const isRunning = game ? running.has(game.id) : false
   const isLaunching = game ? launching === game.id : false
@@ -319,7 +423,7 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
           className="bp-tabs"
           value={platform}
           onChange={setPlatform}
-          items={PLATFORM_TABS.map((p) => ({ id: p.id, label: p.id === 'all' ? 'Todos' : p.label.replace('Nintendo ', '').replace('Game Boy Advance', 'GBA') }))}
+          items={PLATFORM_TABS.map((p) => ({ id: p.id, label: p.id === 'all' ? 'Todos' : PLATFORM_SHORT[p.id] }))}
         />
         <span className="bp-shoulder">RB</span>
         {journey && (
@@ -337,8 +441,9 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
           </button>
         )}
         <span className="bp-clock">{clock}</span>
-        <button className="bp-exit" onClick={onExit} title="Sair da tela cheia (Start)" aria-label="Sair da tela cheia">
-          ✕
+        <button className="bp-exit" onClick={onExit} aria-label="Sair da tela cheia">
+          <span className="bp-key key-start">Start</span>
+          Sair
         </button>
       </header>
 
@@ -373,6 +478,11 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
               Detalhes
             </button>
           </div>
+          {launchError?.id === game.id && !isLaunching && (
+            <p className="bp-error" role="alert">
+              <b>Não foi possível abrir o jogo.</b> {launchError.text}
+            </p>
+          )}
         </section>
       ) : (
         <section className="bp-info">
@@ -398,13 +508,24 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
         ))}
       </div>
 
+      {/* O rodapé mostra só o que funciona na tela atual. */}
       <footer className="bp-bottom">
-        <Btn k="A">Jogar</Btn>
-        <Btn k="Y">Detalhes</Btn>
-        <Btn k="B">Voltar</Btn>
-        <Btn k="X">Conquistas</Btn>
-        <Btn k="LB">/ RB Plataforma</Btn>
-        <Btn k="Start">Sair da tela cheia</Btn>
+        {details ? (
+          <>
+            <Btn k="A">Jogar</Btn>
+            <Btn k="X">Avaliar e marcar</Btn>
+            <Btn k="↑↓">Rolar</Btn>
+            <Btn k="B">Voltar</Btn>
+          </>
+        ) : (
+          <>
+            <Btn k="A">Jogar</Btn>
+            <Btn k="Y">Detalhes</Btn>
+            <Btn k="X">Conquistas</Btn>
+            <Btn k={['LB', 'RB']}>Plataforma</Btn>
+            <Btn k="Start">Sair</Btn>
+          </>
+        )}
       </footer>
 
       {achOpen && journey && (
@@ -421,7 +542,7 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
 
       <BpUnlockBanner queue={unlocks} level={levelUp} onDone={nextUnlock} />
 
-      {hint && <div className="bp-toast">Pressione Start ou Select para sair da tela cheia</div>}
+      {hint && <div className="bp-toast">Pressione Start para sair da tela cheia</div>}
 
       {details && game && (
         <div className="bp-details-backdrop" onClick={() => toggleDetails(false)}>
@@ -429,8 +550,8 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
             <div className="bp-details-cover">
               <Cover game={game} size="panel" />
             </div>
-            <div className="bp-details-body">
-              <p className="bp-platform">{PLATFORM_LABELS[game.platform]}{game.releaseDate && ` · ${game.releaseDate}`}</p>
+            <div className="bp-details-body" ref={detailsBodyRef}>
+              <p className="bp-platform">{PLATFORM_LABELS[game.platform]}{game.releaseDate && ` · ${fmtRelease(game.releaseDate)}`}</p>
               <h2>{game.title}</h2>
               <dl className="bp-stats">
                 <div>
@@ -446,8 +567,8 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   <dd>{game.rating !== null ? <span className="bp-rating">{fmtRating(game.rating)} <Stars value={game.rating} size={16} /></span> : '—'}</dd>
                 </div>
                 <div>
-                  <dt>Tamanho</dt>
-                  <dd>{fmtSize(game.sizeBytes)}</dd>
+                  <dt>Progresso</dt>
+                  <dd>{game.status ? STATUS_LABELS[game.status] : '—'}</dd>
                 </div>
               </dl>
               <section className="bp-criteria" aria-label="Nota por critério">
@@ -502,21 +623,38 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                 </p>
               )}
               {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
-              {game.description && <p className="bp-desc">{game.description}</p>}
-              <div className="bp-actions">
+              {game.description && (
+                <p className="bp-desc">
+                  {looksEnglish(game.description) && <span className="lang-note">Descrição em inglês · </span>}
+                  {game.description}
+                </p>
+              )}
+              <div className={`bp-actions${moreBelow ? ' more' : ''}`}>
                 <button className="bp-play" disabled={isRunning || isLaunching} onClick={() => play(game.id)}>
                   <span className="bp-key key-a">A</span>
-                  {isRunning ? 'Jogando' : 'Jogar'}
+                  {isRunning ? 'Jogando' : isLaunching ? 'Abrindo…' : 'Jogar'}
+                </button>
+                <button className="bp-ghost" onClick={() => setQuickEdit(true)}>
+                  <span className="bp-key key-x">X</span>
+                  Avaliar
                 </button>
                 <button className="bp-ghost" onClick={() => toggleDetails(false)}>
                   <span className="bp-key key-b">B</span>
                   Voltar
                 </button>
+                {moreBelow && <span className="bp-more" aria-hidden="true">↓ mais</span>}
               </div>
+              {launchError?.id === game.id && !isLaunching && (
+                <p className="bp-error" role="alert">
+                  <b>Não foi possível abrir o jogo.</b> {launchError.text}
+                </p>
+              )}
             </div>
           </article>
         </div>
       )}
+
+      {quickEdit && game && <BpQuickEdit game={game} onPatch={(p) => onPatch(game.id, p)} onClose={() => setQuickEdit(false)} />}
     </div>
   )
 }

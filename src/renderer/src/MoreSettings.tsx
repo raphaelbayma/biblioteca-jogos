@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EmulatorChoice, EmulatorInfo, RaAccount, RaProfile } from '../../shared/types'
+import { PLATFORM_LABELS, type EmulatorChoice, type EmulatorInfo, type RaAccount, type RaProfile } from '../../shared/types'
 import { Toggle } from './controls'
 import { PillTabs } from './motion'
 
@@ -214,7 +214,7 @@ export function BigPictureSettings(): React.JSX.Element {
   )
 }
 
-const EMU_PLATFORM: Record<EmulatorInfo['platform'], string> = { gba: 'Game Boy Advance', nds: 'Nintendo DS' }
+const EMU_PLATFORM: Record<EmulatorInfo['platform'], string> = { gba: PLATFORM_LABELS.gba, nds: PLATFORM_LABELS.nds }
 
 export function EmulatorSettings(): React.JSX.Element {
   const [list, setList] = useState<EmulatorInfo[] | null>(null)

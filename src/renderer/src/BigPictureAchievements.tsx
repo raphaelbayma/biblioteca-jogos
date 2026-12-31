@@ -3,7 +3,7 @@
  * grade, tudo navegável pelo controle.
  *
  *   D-pad      escolher conquista      A        fixar / tirar da vitrine
- *   LB / RB    filtro                  B ou X   voltar
+ *   LB / RB    filtro                  B ou X   voltar        Start   sair da tela cheia
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TIER_LABELS, TIER_POINTS, type AchievementState, type JourneyData } from '../../shared/types'
@@ -31,9 +31,9 @@ function yearPace(d: JourneyData): string {
   if (goals.yearTarget <= 0) return 'Sem meta para o ano'
   if (year.completed >= goals.yearTarget) return 'Meta cumprida!'
   const diff = year.completed - year.expected
-  if (diff > 0) return `${diff} à frente do ritmo`
-  if (diff === 0) return 'No ritmo'
-  return `${-diff} ${-diff === 1 ? 'jogo' : 'jogos'} atrás do ritmo`
+  if (diff > 0) return `${diff} à frente do esperado`
+  if (diff === 0) return 'Dentro do esperado até hoje'
+  return `${-diff} ${-diff === 1 ? 'jogo' : 'jogos'} atrás do esperado`
 }
 
 export function BigPictureAchievements({
@@ -94,8 +94,7 @@ export function BigPictureAchievements({
       extra: onClose,
       prevTab: () => cycle(-1),
       nextTab: () => cycle(1),
-      start: onExit,
-      select: onExit
+      start: onExit
     },
     true
   )
@@ -172,7 +171,7 @@ export function BigPictureAchievements({
               <Ring value={week.backlogMoved ? 1 : 0} max={1} size={58} stroke={6}>
                 <b>{week.backlogMoved ? '✓' : '—'}</b>
               </Ring>
-              da fila
+              tirar 1 da fila
             </span>
           </div>
         </div>

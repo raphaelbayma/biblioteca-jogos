@@ -20,7 +20,7 @@ Feita em Electron + React + TypeScript. Os dados ficam todos no próprio computa
 - **Descobrir:** sugere jogos que você não tem, com base nos gêneros que você mais joga.
 - **Backup de saves:** copia os saves de ROMs e de jogos de PC para `C:\Games\Backups de Saves` e restaura quando precisar. A localização dos saves de PC vem do manifesto do Ludusavi.
 - **Modo tela cheia para controle:** interface no estilo Big Picture (F11 ou Start no controle).
-- **Extras:** temas de cores, estatísticas e Discord Rich Presence ("Jogando X").
+- **Extras:** temas de cores, estatísticas e Discord Rich Presence ("Jogando X", com as conquistas do RetroAchievements nos jogos de GBA e DS).
 
 ## Como a pasta de jogos deve estar
 

@@ -438,7 +438,12 @@ app.whenReady().then(() => {
   })
 
   // RetroAchievements: o app só lê o progresso (quem desbloqueia é o RetroArch, com a conta dele).
-  const raRef = (g: { id: number; platform: string; sourcePath: string }) => ({ id: g.id, platform: g.platform, source_path: g.sourcePath })
+  const raRef = (g: { id: number; platform: string; sourcePath: string; title: string; rawName: string }) => ({
+    id: g.id,
+    platform: g.platform,
+    source_path: g.sourcePath,
+    titles: [g.title, g.rawName]
+  })
   ipcMain.handle('ra:account', () => ra.account())
   ipcMain.handle('ra:connect', (_e, user: string, key: string) => wrap(() => ra.connect(String(user ?? ''), String(key ?? ''))))
   ipcMain.handle('ra:game', async (_e, gameId: number, force: boolean) => {

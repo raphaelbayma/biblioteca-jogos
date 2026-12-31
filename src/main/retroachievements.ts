@@ -37,6 +37,8 @@ interface GameRef {
   id: number
   platform: string
   source_path: string
+  /** Nome na biblioteca e nome do arquivo, para achar o jogo no site quando a versão da ROM não bate. */
+  titles?: string[]
 }
 
 interface ListEntry {
@@ -113,11 +115,50 @@ export async function hashNds(path: string): Promise<string> {
   }
 }
 
+/** Nome comparável: sem acentos, marcas como ~Hack~, região entre parênteses, pontuação e palavras vazias. */
+function normTitle(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/~[^~]*~/g, ' ')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(the|version)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Jogo do site com o mesmo nome, para indicar a página de versões aceitas quando a ROM não bate.
+ * Nome igual vale mais que nome contido ("Radical Red" em "Pokémon Radical Red"); hacks, demos e
+ * homebrew (marcados com ~) perdem para o jogo original de mesmo nome.
+ */
+export function findByTitle(entries: ListEntry[], titles: string[]): ListEntry | null {
+  let best: { e: ListEntry; score: number } | null = null
+  for (const q of new Set(titles.map(normTitle).filter((t) => t.length >= 3))) {
+    for (const e of entries) {
+      const n = normTitle(e.title)
+      if (!n) continue
+      let score = 0
+      if (n === q) score = 100
+      else {
+        const [short, long] = n.length < q.length ? [n, q] : [q, n]
+        if (short.split(' ').length >= 2 && ` ${long} `.includes(` ${short} `)) score = 50 - (long.split(' ').length - short.split(' ').length)
+      }
+      if (score && e.title.includes('~')) score -= 10
+      if (score > 0 && (!best || score > best.score)) best = { e, score }
+    }
+  }
+  return best?.e ?? null
+}
+
 export class RetroAchievements {
   private user: string | null
   private key: string | null
   private consoles: Promise<Record<RaPlatform, number>> | null = null
-  private lists = new Map<number, { at: number; byHash: Map<string, ListEntry> }>()
+  private lists = new Map<number, { at: number; byHash: Map<string, ListEntry>; entries: ListEntry[] }>()
   private progress = new Map<number, { at: number; value: RaGameProgress }>()
   private profileCache: { at: number; value: RaProfile } | null = null
 
@@ -228,11 +269,13 @@ export class RetroAchievements {
       at = Date.now()
     }
     const byHash = new Map<string, ListEntry>()
+    const entries: ListEntry[] = []
     for (const g of raw) {
       const entry = { id: Number(pick(g, 'ID', 'id')), title: String(pick(g, 'Title', 'title') ?? '') }
+      entries.push(entry)
       for (const h of pick<string[]>(g, 'Hashes', 'hashes') ?? []) byHash.set(h.toLowerCase(), entry)
     }
-    this.lists.set(consoleId, { at, byHash })
+    this.lists.set(consoleId, { at, byHash, entries })
     return byHash
   }
 
@@ -268,7 +311,13 @@ export class RetroAchievements {
     try {
       const r = await this.resolve(game)
       if ('hash' in r) {
-        value = { state: 'unknown-rom', hash: r.hash }
+        const consoleId = (await this.consoleIds())[game.platform as RaPlatform]
+        const candidate = findByTitle(this.lists.get(consoleId)?.entries ?? [], game.titles ?? [])
+        value = {
+          state: 'unknown-rom',
+          hash: r.hash,
+          candidate: candidate && { raGameId: candidate.id, title: candidate.title.replace(/~[^~]*~\s*/g, "").trim(), hashesUrl: `https://retroachievements.org/game/${candidate.id}/hashes` }
+        }
       } else {
         const g = await this.call<Json>('API_GetGameInfoAndUserProgress.php', { g: r.id, u: this.user, a: 1 })
         const map = (pick<Record<string, Json>>(g, 'Achievements', 'achievements') ?? {}) as Record<string, Json>

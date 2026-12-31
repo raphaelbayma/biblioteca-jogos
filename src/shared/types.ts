@@ -405,7 +405,7 @@ export type RaGameProgress =
   | { state: 'unconfigured' }
   | { state: 'unsupported' }
   /** A versão da ROM não é reconhecida pelo RetroAchievements (hash diferente). */
-  | { state: 'unknown-rom'; hash: string }
+  | { state: 'unknown-rom'; hash: string; candidate: { raGameId: number; title: string; hashesUrl: string } | null }
   | { state: 'error'; message: string }
   | {
       state: 'ok'

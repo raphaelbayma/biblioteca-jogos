@@ -113,11 +113,23 @@ export function RetroAchievementsSection({ game, running }: { game: Game; runnin
     return (
       <section className="ra-section">
         {head()}
-        <p className="muted small">
-          O RetroAchievements não reconhece esta versão da ROM, então o RetroArch não registra conquistas nela. As versões aceitas estão listadas na
-          página do jogo no site, em "Supported Game Files".
-        </p>
-        <p className="muted small ra-hash">Hash: {data.hash}</p>
+        {data.candidate ? (
+          <>
+            <p className="small">
+              O RetroAchievements tem <b>{data.candidate.title}</b>, mas aceita outra versão da ROM. Com esta, o RetroArch não registra conquistas.
+            </p>
+            <button className="secondary ra-hashes-btn" onClick={() => window.api.openExternal(data.candidate!.hashesUrl)}>
+              Ver as versões aceitas no site
+            </button>
+            <p className="muted small">Compare o nome do arquivo e o hash da lista com o da sua ROM, logo abaixo.</p>
+          </>
+        ) : (
+          <p className="muted small">
+            O RetroAchievements não reconhece esta versão da ROM, e não achei um jogo com este nome no site. Se o jogo existir lá com outro nome, as
+            versões aceitas ficam na página dele, em "Supported Game Files".
+          </p>
+        )}
+        <p className="muted small ra-hash">Hash desta ROM: {data.hash}</p>
       </section>
     )
   }

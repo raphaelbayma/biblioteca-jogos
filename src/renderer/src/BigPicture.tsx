@@ -494,7 +494,13 @@ export function BigPicture({ games, running, launching, onPlay, onExit }: Props)
                   </div>
                 </section>
               )}
-              {ra?.state === 'unknown-rom' && <p className="bp-ra-note">Esta versão da ROM não tem conquistas no RetroAchievements.</p>}
+              {ra?.state === 'unknown-rom' && (
+                <p className="bp-ra-note">
+                  {ra.candidate
+                    ? `O RetroAchievements tem ${ra.candidate.title}, mas aceita outra versão da ROM. O link para as versões aceitas está no painel do jogo, fora da tela cheia.`
+                    : 'Esta versão da ROM não tem conquistas no RetroAchievements.'}
+                </p>
+              )}
               {game.genres.length > 0 && <p className="bp-genres">{game.genres.join(' · ')}</p>}
               {game.description && <p className="bp-desc">{game.description}</p>}
               <div className="bp-actions">

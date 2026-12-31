@@ -1773,3 +1773,4 @@ button.ra-badge:hover { transform: translateY(-2px); }
   .ra-skeleton { animation: none; }
   .ra-badge { transition: none; }
 }
+.ra-hashes-btn { margin: 2px 0 4px; }

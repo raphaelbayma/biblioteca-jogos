@@ -1213,9 +1213,17 @@ html.vt-panel::view-transition-new(root) { animation: none; }
   font-weight: 700;
   padding: 12px 30px 12px 14px;
 }
-.bp-play { border: 0; background: var(--play); color: var(--on-play); box-shadow: 0 10px 30px color-mix(in srgb, var(--play) 40%, transparent); }
-.bp-play:hover:not(:disabled) { background: var(--play-hover); }
-.bp-play:disabled { opacity: 0.6; }
+.bp-play {
+  border: 0;
+  background: var(--play);
+  color: var(--on-play);
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--play) 75%, transparent), 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.bp-play:hover:not(:disabled) { background: var(--play-hover); box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--play) 90%, transparent), 0 2px 6px rgba(0, 0, 0, 0.35); }
+.bp-play:disabled { opacity: 0.6; box-shadow: none; }
+/* Dentro do botão colorido, o A acompanha a cor do texto (o verde do Xbox brigava com a cor do tema). */
+.bp-play .bp-key { background: color-mix(in srgb, var(--on-play) 16%, transparent); color: var(--on-play); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-play) 55%, transparent); }
 .bp-play.pulse { animation: pulse-play 600ms var(--ease-out); }
 .bp-ghost { border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.06); color: var(--text); backdrop-filter: blur(6px); }
 .bp-ghost:hover { background: rgba(255, 255, 255, 0.14); }

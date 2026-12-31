@@ -94,15 +94,27 @@ export function useNavigation(handlers: NavHandlers, enabled: boolean): void {
     let lastRepeat = 0
     let lastTick = 0
 
+    // Grava o estado atual dos botões sem disparar nada.
+    const remember = (pad: Gamepad): void => {
+      pad.buttons.forEach((b, i) => (prev[i] = b.pressed))
+    }
+
     return subscribeGamepad((pad, now) => {
-      // Leituras interrompidas (janela perdeu o foco): esquece o que estava pressionado.
-      if (now - lastTick > 250) {
+      // Primeira leitura, ou leituras interrompidas (janela perdeu o foco): só registra o que já está
+      // pressionado. Um botão que já vinha apertado não conta como aperto novo. Sem isso, o Start que
+      // abre a tela cheia era lido de novo pela tela cheia recém-aberta, que fechava na hora.
+      if (lastTick === 0 || now - lastTick > 250) {
         heldDir = null
-        prev.length = 0
+        lastTick = now
+        remember(pad)
+        return
       }
       lastTick = now
       if (!enabledRef.current) {
+        // Desligada (outra tela está com o controle): segue acompanhando os botões, para não
+        // disparar com um botão ainda segurado quando voltar a ser ligada.
         heldDir = null
+        remember(pad)
         return
       }
       const h = ref.current

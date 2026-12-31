@@ -45,6 +45,9 @@ export function cleanRomName(baseName: string): CleanRomName {
   // No-Intro move o artigo para o fim: "Legend of Zelda, The - The Minish Cap"
   name = name.replace(/^(.+?), (The|A|An)\b(.*)$/, '$2 $1$3')
 
+  // No-Intro escreve sem acento e com hífen: "Pokemon - White Version" -> "Pokémon White Version" (o nome oficial).
+  name = name.replace(/\bPokemon\b/g, 'Pokémon').replace(/^Pokémon\s+-\s+/, 'Pokémon ')
+
   name = name.replace(/\s{2,}/g, ' ').trim()
   return { title: name || baseName, region }
 }

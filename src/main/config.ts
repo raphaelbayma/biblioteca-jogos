@@ -46,8 +46,9 @@ export const DEFAULT_CONFIG: LibraryConfig = {
 }
 
 /**
- * RetroArch portátil em C:\Games\RetroArch, como alternativa ao mGBA e ao melonDS (traz o
- * RetroAchievements). A escolha é por plataforma, na preferência emulator.<plataforma>.
+ * RetroArch portátil em C:\Games\RetroArch: emulador padrão de GBA e DS (traz o RetroAchievements).
+ * Dá para voltar ao mGBA/melonDS por plataforma (preferência emulator.<plataforma> = native); sem o
+ * RetroArch instalado, o app usa os emuladores próprios.
  */
 export const RETROARCH = {
   dir: join(DEFAULT_CONFIG.root, 'RetroArch'),
